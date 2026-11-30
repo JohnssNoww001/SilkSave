@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::{
-    aead::{rand_core::RngCore, Aead, KeyInit, OsRng},
+    aead::{rand_core::RngCore, Aead, KeyInit, OsRng, Payload},
     ChaCha20Poly1305, Nonce,
 };
 use chrono::Utc;
@@ -23,11 +23,16 @@ const NONCE_LEN: usize = 12;
 /// 16-byte authentication tag appended by AEAD per chunk.
 const TAG_LEN: usize = 16;
 
-/// Magic header written at the start of every vault file so we can detect format
-/// changes in the future.
-const VAULT_MAGIC: &[u8; 4] = b"SVLT";
+/// Legacy header (v2): magic only, no length, chunks unbound to their position.
+const VAULT_MAGIC_V2: &[u8; 4] = b"SVLT";
+
+/// Current header (v3): magic + plaintext length, chunks bound to their index.
+const VAULT_MAGIC_V3: &[u8; 4] = b"SVL2";
 
 /// Derive a 32-byte key from a secret (PIN or recovery key) and 16-byte salt using Argon2id.
+///
+/// NOTE: the parameters are part of the on-disk format — changing them invalidates every
+/// existing `vault.meta.json`. Bump `VaultMetadata::version` if they ever change.
 pub fn derive_key_argon2id(secret: &str, salt: &[u8; 16]) -> Result<[u8; 32]> {
     let params = Params::new(19 * 1024, 2, 1, Some(32))
         .map_err(|e| SnapSaveError::Vault(format!("Argon2 params error: {}", e)))?;
@@ -75,6 +80,10 @@ pub fn unwrap_master_key(ciphertext: &[u8], nonce_bytes: &[u8; 12], kek: &[u8; 3
 }
 
 /// Overwrite a file with random bytes and zeros before deleting it from disk.
+///
+/// Caveat that cannot be fixed in userspace: on SSDs with wear levelling, and on
+/// copy-on-write filesystems, the overwrite may not reach the physical blocks.
+/// Encryption (not deletion) is what actually protects vault contents.
 pub fn secure_delete_file(path: &Path) -> Result<()> {
     if !path.exists() {
         return Ok(());
@@ -117,22 +126,222 @@ pub fn secure_delete_file(path: &Path) -> Result<()> {
     fs::remove_file(path).map_err(|e| SnapSaveError::Vault(e.to_string()))
 }
 
+/// Build a cipher from a raw 32-byte key.
+fn cipher_from_key(key: &[u8; 32]) -> ChaCha20Poly1305 {
+    ChaCha20Poly1305::new_from_slice(key).expect("32-byte key is always valid for ChaCha20Poly1305")
+}
+
+/// AAD binding a chunk to its position, so chunks cannot be reordered or removed.
+fn chunk_aad(index: u64) -> [u8; 8] {
+    index.to_le_bytes()
+}
+
+/// Encrypt `source_path` into `dest_path` with an explicit key, writing the current
+/// (v3) container format. Used by first-run creation, legacy migration and re-keying.
+pub fn encrypt_file_with_key(
+    source_path: &Path,
+    dest_path: &Path,
+    key: &[u8; 32],
+) -> Result<()> {
+    let cipher = cipher_from_key(key);
+    if let Some(parent) = dest_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+    }
+
+    let total = fs::metadata(source_path)
+        .map_err(|e| SnapSaveError::Vault(e.to_string()))?
+        .len();
+
+    let tmp_path = dest_path.with_extension("silk-tmp");
+    let mut reader =
+        fs::File::open(source_path).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+    let mut writer =
+        fs::File::create(&tmp_path).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+
+    writer
+        .write_all(VAULT_MAGIC_V3)
+        .and_then(|_| writer.write_all(&total.to_le_bytes()))
+        .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+
+    let mut buf = vec![0u8; CHUNK_SIZE];
+    let mut index: u64 = 0;
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+
+        let nonce_bytes = random_bytes::<12>();
+        let nonce = Nonce::from(nonce_bytes);
+        let aad = chunk_aad(index);
+        let ciphertext = cipher
+            .encrypt(
+                &nonce,
+                Payload {
+                    msg: &buf[..n],
+                    aad: &aad,
+                },
+            )
+            .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+
+        writer
+            .write_all(&nonce_bytes)
+            .and_then(|_| writer.write_all(&ciphertext))
+            .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+
+        index += 1;
+    }
+
+    writer
+        .flush()
+        .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+    writer
+        .sync_all()
+        .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+    drop(writer);
+
+    fs::rename(&tmp_path, dest_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        SnapSaveError::Vault(e.to_string())
+    })?;
+    Ok(())
+}
+
+/// Decrypt a vault container (v2 `SVLT` or v3 `SVL2`) with an explicit key.
+///
+/// v3 verifies the declared plaintext length, so a truncated container is rejected
+/// instead of silently yielding less data.
+pub fn decrypt_file_with_key(
+    source_path: &Path,
+    dest_path: &Path,
+    key: &[u8; 32],
+) -> Result<()> {
+    let cipher = cipher_from_key(key);
+    let mut reader =
+        fs::File::open(source_path).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+
+    let mut magic = [0u8; 4];
+    reader
+        .read_exact(&mut magic)
+        .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+
+    let (bound_chunks, declared_len) = if &magic == VAULT_MAGIC_V3 {
+        let mut len_buf = [0u8; 8];
+        reader
+            .read_exact(&mut len_buf)
+            .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+        (true, Some(u64::from_le_bytes(len_buf)))
+    } else if &magic == VAULT_MAGIC_V2 {
+        (false, None)
+    } else {
+        return Err(SnapSaveError::Vault("invalid vault file header".into()));
+    };
+
+    if let Some(parent) = dest_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+    }
+
+    let tmp_path = dest_path.with_extension("silk-tmp");
+    let mut writer =
+        fs::File::create(&tmp_path).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+
+    let cipher_chunk_max = CHUNK_SIZE + TAG_LEN;
+    let mut nonce_buf = [0u8; NONCE_LEN];
+    let mut cipher_buf = vec![0u8; cipher_chunk_max];
+    let mut index: u64 = 0;
+    let mut written: u64 = 0;
+
+    let result = (|| -> Result<()> {
+        loop {
+            match reader.read_exact(&mut nonce_buf) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(e) => return Err(SnapSaveError::Vault(e.to_string())),
+            }
+
+            let nonce = Nonce::from(nonce_buf);
+            let bytes_read = read_up_to(&mut reader, &mut cipher_buf)?;
+            if bytes_read == 0 {
+                return Err(SnapSaveError::Vault(
+                    "truncated vault file: nonce without ciphertext".into(),
+                ));
+            }
+
+            let aad = chunk_aad(index);
+            let plaintext = if bound_chunks {
+                cipher.decrypt(
+                    &nonce,
+                    Payload {
+                        msg: &cipher_buf[..bytes_read],
+                        aad: &aad,
+                    },
+                )
+            } else {
+                cipher.decrypt(&nonce, &cipher_buf[..bytes_read])
+            }
+            .map_err(|_| {
+                SnapSaveError::Vault(
+                    "vault data failed authentication (wrong key or tampered file)".into(),
+                )
+            })?;
+
+            writer
+                .write_all(&plaintext)
+                .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+            written += plaintext.len() as u64;
+            index += 1;
+        }
+
+        if let Some(expected) = declared_len {
+            if written != expected {
+                return Err(SnapSaveError::Vault(format!(
+                    "vault file is truncated: expected {} bytes, recovered {}",
+                    expected, written
+                )));
+            }
+        }
+        Ok(())
+    })();
+
+    if let Err(e) = result {
+        drop(writer);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+
+    writer
+        .flush()
+        .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+    writer
+        .sync_all()
+        .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+    drop(writer);
+
+    fs::rename(&tmp_path, dest_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        SnapSaveError::Vault(e.to_string())
+    })?;
+    Ok(())
+}
+
 /// Manages encrypted file storage (the "Vault").
 ///
 /// The 32-byte symmetric key is supplied externally or unwrapped via Argon2id on unlock.
 /// `VaultManager` never persists the plaintext key — it lives only in memory while unlocked.
 pub struct VaultManager {
     cipher: RwLock<Option<ChaCha20Poly1305>>,
+    key: RwLock<Option<[u8; 32]>>,
     db: Arc<Database>,
 }
 
 impl VaultManager {
     /// Create a new unlocked vault manager with the given 32-byte key.
     pub fn new(key: [u8; 32], db: Arc<Database>) -> Self {
-        let cipher = ChaCha20Poly1305::new_from_slice(&key)
-            .expect("32-byte key is always valid for ChaCha20Poly1305");
         Self {
-            cipher: RwLock::new(Some(cipher)),
+            cipher: RwLock::new(Some(cipher_from_key(&key))),
+            key: RwLock::new(Some(key)),
             db,
         }
     }
@@ -141,22 +350,31 @@ impl VaultManager {
     pub fn new_locked(db: Arc<Database>) -> Self {
         Self {
             cipher: RwLock::new(None),
+            key: RwLock::new(None),
             db,
         }
     }
 
     /// Load a 32-byte master key into memory, unlocking vault operations.
     pub fn unlock_with_key(&self, key: [u8; 32]) {
-        let cipher = ChaCha20Poly1305::new_from_slice(&key)
-            .expect("32-byte key is always valid for ChaCha20Poly1305");
         if let Ok(mut guard) = self.cipher.write() {
-            *guard = Some(cipher);
+            *guard = Some(cipher_from_key(&key));
+        }
+        if let Ok(mut guard) = self.key.write() {
+            *guard = Some(key);
         }
     }
 
     /// Clear the in-memory cipher, locking vault encryption/decryption operations.
     pub fn lock(&self) {
         if let Ok(mut guard) = self.cipher.write() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = self.key.write() {
+            // Overwrite before dropping so the key does not linger in freed memory.
+            if let Some(k) = guard.as_mut() {
+                *k = [0u8; 32];
+            }
             *guard = None;
         }
     }
@@ -167,6 +385,11 @@ impl VaultManager {
             .read()
             .map(|g| g.is_some())
             .unwrap_or(false)
+    }
+
+    /// Current master key, if unlocked. Used by migration / re-keying only.
+    pub fn current_key(&self) -> Option<[u8; 32]> {
+        self.key.read().ok().and_then(|g| *g)
     }
 
     fn with_cipher<F, R>(&self, f: F) -> Result<R>
@@ -185,8 +408,8 @@ impl VaultManager {
 
     /// Encrypt a file and store it in `vault_dir`.
     ///
-    /// File format (per file):
-    ///   `SVLT` (4 B magic) ‖ for each chunk: nonce (12 B) ‖ ciphertext+tag
+    /// Container format (v3): `SVL2` ‖ u64 plaintext length ‖ per chunk:
+    /// nonce (12 B) ‖ ciphertext+tag, with the chunk index as AAD.
     ///
     /// Returns the [`VaultEntry`] metadata that was also inserted into the DB.
     pub fn encrypt_file(
@@ -196,7 +419,6 @@ impl VaultManager {
         media_type: MediaType,
         thumbnail: Option<String>,
     ) -> Result<VaultEntry> {
-        // Ensure vault directory exists.
         fs::create_dir_all(vault_dir).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
 
         let original_name = source_path
@@ -208,49 +430,14 @@ impl VaultManager {
             .map_err(|e| SnapSaveError::Vault(e.to_string()))?
             .len();
 
-        // Random filename inside the vault directory.
         let encrypted_filename = Uuid::new_v4().to_string();
         let encrypted_path = vault_dir.join(&encrypted_filename);
 
-        self.with_cipher(|cipher| {
-            let mut reader =
-                fs::File::open(source_path).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-            let mut writer = fs::File::create(&encrypted_path)
-                .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-
-            writer
-                .write_all(VAULT_MAGIC)
-                .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-
-            let mut buf = vec![0u8; CHUNK_SIZE];
-            loop {
-                let n = reader
-                    .read(&mut buf)
-                    .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-                if n == 0 {
-                    break;
-                }
-
-                let mut nonce_bytes = [0u8; NONCE_LEN];
-                OsRng.fill_bytes(&mut nonce_bytes);
-                let nonce = Nonce::from(nonce_bytes);
-
-                let ciphertext = cipher
-                    .encrypt(&nonce, &buf[..n])
-                    .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-
-                writer
-                    .write_all(&nonce_bytes)
-                    .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-                writer
-                    .write_all(&ciphertext)
-                    .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-            }
-
-            writer
-                .flush()
-                .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-            Ok(())
+        self.with_cipher(|_| {
+            let key = self
+                .current_key()
+                .ok_or_else(|| SnapSaveError::Vault("Vault is locked. Unlock with PIN first.".into()))?;
+            encrypt_file_with_key(source_path, &encrypted_path, &key)
         })?;
 
         let entry = VaultEntry {
@@ -269,66 +456,12 @@ impl VaultManager {
     }
 
     /// Decrypt a vault file back to `output_path`.
-    pub fn decrypt_file(
-        &self,
-        entry: &VaultEntry,
-        output_path: &Path,
-    ) -> Result<()> {
-        self.with_cipher(|cipher| {
-            let encrypted_path = Path::new(&entry.encrypted_path);
-            let mut reader = fs::File::open(encrypted_path)
-                .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-
-            // Verify magic header.
-            let mut magic = [0u8; 4];
-            reader
-                .read_exact(&mut magic)
-                .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-            if &magic != VAULT_MAGIC {
-                return Err(SnapSaveError::Vault("invalid vault file header".into()));
-            }
-
-            // Create parent directory if needed.
-            if let Some(parent) = output_path.parent() {
-                fs::create_dir_all(parent).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-            }
-
-            let mut writer = fs::File::create(output_path)
-                .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-
-            let cipher_chunk_max = CHUNK_SIZE + TAG_LEN;
-            let mut nonce_buf = [0u8; NONCE_LEN];
-            let mut cipher_buf = vec![0u8; cipher_chunk_max];
-
-            loop {
-                match reader.read_exact(&mut nonce_buf) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                    Err(e) => return Err(SnapSaveError::Vault(e.to_string())),
-                }
-
-                let nonce = Nonce::from(nonce_buf);
-
-                let bytes_read = read_up_to(&mut reader, &mut cipher_buf)?;
-                if bytes_read == 0 {
-                    return Err(SnapSaveError::Vault(
-                        "truncated vault file: nonce without ciphertext".into(),
-                    ));
-                }
-
-                let plaintext = cipher
-                    .decrypt(&nonce, &cipher_buf[..bytes_read])
-                    .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-
-                writer
-                    .write_all(&plaintext)
-                    .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-            }
-
-            writer
-                .flush()
-                .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-            Ok(())
+    pub fn decrypt_file(&self, entry: &VaultEntry, output_path: &Path) -> Result<()> {
+        self.with_cipher(|_| {
+            let key = self
+                .current_key()
+                .ok_or_else(|| SnapSaveError::Vault("Vault is locked. Unlock with PIN first.".into()))?;
+            decrypt_file_with_key(Path::new(&entry.encrypted_path), output_path, &key)
         })
     }
 
@@ -417,6 +550,72 @@ mod tests {
 
         secure_delete_file(&src).unwrap();
         assert!(!src.exists());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_multi_chunk_roundtrip_and_truncation_detection() {
+        let tmp = std::env::temp_dir().join(format!("silk_multi_{}", Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+
+        // 2.5 MiB => three chunks, the last one short.
+        let payload: Vec<u8> = (0..(CHUNK_SIZE * 2 + CHUNK_SIZE / 2))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let src = tmp.join("big.bin");
+        fs::write(&src, &payload).unwrap();
+
+        let key = random_bytes::<32>();
+        let enc = tmp.join("big.svl");
+        encrypt_file_with_key(&src, &enc, &key).unwrap();
+
+        let out = tmp.join("big.out");
+        decrypt_file_with_key(&enc, &out, &key).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), payload);
+
+        // Dropping the final chunk must be detected by the length check, not silently
+        // accepted as a shorter but "valid" file.
+        let raw = fs::read(&enc).unwrap();
+        let last_chunk = NONCE_LEN + CHUNK_SIZE / 2 + TAG_LEN;
+        fs::write(&enc, &raw[..raw.len() - last_chunk]).unwrap();
+        let truncated = tmp.join("big.trunc");
+        let err = decrypt_file_with_key(&enc, &truncated, &key).unwrap_err();
+        assert!(err.to_string().contains("truncated"), "got: {}", err);
+        assert!(!truncated.exists());
+
+        // Wrong key must fail authentication.
+        let wrong = random_bytes::<32>();
+        assert!(decrypt_file_with_key(&enc, &tmp.join("nope"), &wrong).is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_legacy_v2_container_still_reads() {
+        let tmp = std::env::temp_dir().join(format!("silk_v2_{}", Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+
+        let key = random_bytes::<32>();
+        let cipher = cipher_from_key(&key);
+        let payload = b"legacy v2 payload";
+
+        // Hand-build a v2 (SVLT) container: magic, then nonce + ciphertext per chunk.
+        let mut blob = Vec::new();
+        blob.extend_from_slice(VAULT_MAGIC_V2);
+        let nonce_bytes = random_bytes::<12>();
+        let ct = cipher
+            .encrypt(&Nonce::from(nonce_bytes), payload.as_slice())
+            .unwrap();
+        blob.extend_from_slice(&nonce_bytes);
+        blob.extend_from_slice(&ct);
+
+        let enc = tmp.join("legacy.svl");
+        fs::write(&enc, &blob).unwrap();
+
+        let out = tmp.join("legacy.out");
+        decrypt_file_with_key(&enc, &out, &key).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), payload.as_slice());
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

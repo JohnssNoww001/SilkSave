@@ -77,13 +77,18 @@ pub fn export_diagnostic_logs(app_dir: &Path, dest: &Path) -> Result<(), String>
         let p = app_dir.join(name);
         match fs::read_to_string(&p) {
             Ok(content) => {
-                // Take tail up to 64 KB
-                let slice = if content.len() > 65_536 {
-                    &content[content.len() - 65_536..]
+                // Take a tail of up to 64 KB. Slice on a char boundary: log lines contain
+                // emoji from media titles, and byte-slicing panics on a split codepoint.
+                let tail = if content.len() > 65_536 {
+                    let start = content.len() - 65_536;
+                    let start = (start..content.len())
+                        .find(|i| content.is_char_boundary(*i))
+                        .unwrap_or(content.len());
+                    &content[start..]
                 } else {
                     content.as_str()
                 };
-                out.push_str(slice);
+                out.push_str(tail);
                 out.push('\n');
             }
             Err(_) => out.push_str("(not present)\n"),

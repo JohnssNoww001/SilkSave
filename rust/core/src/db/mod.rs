@@ -225,6 +225,19 @@ impl Database {
         Ok(())
     }
 
+    /// Mark rows left mid-flight by a previous run as failed.
+    ///
+    /// Without this, a crash or a killed process leaves history entries stuck on
+    /// "Downloading" forever, which then confuses duplicate detection and retry.
+    pub fn reconcile_interrupted(&self) -> Result<usize> {
+        let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
+        let n = conn.execute(
+            "UPDATE downloads SET status = 'Failed' WHERE status IN ('Queued', 'Downloading')",
+            [],
+        )?;
+        Ok(n)
+    }
+
     // ── Vault CRUD ─────────────────────────────────────────────────
 
     pub fn insert_vault_entry(&self, entry: &VaultEntry) -> Result<()> {

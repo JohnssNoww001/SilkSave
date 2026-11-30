@@ -1,0 +1,803 @@
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+
+// ================= BTN-84: RAINBOW CONIC RGB GLOW DOWNLOAD BUTTON =================
+// Based on downloadbuton.css: Rotating rainbow conic-gradient border glow with glass surface.
+component RainbowDownloadButton inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 11px;
+    in property <int> font-weight: 800;
+    in property <color> text-color: #FFFFFF;
+    callback clicked;
+
+    clip: true;
+    border-radius: 8px;
+    background: transparent;
+
+    // Rotating rainbow glow border ring (conic-gradient simulation)
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: parent.border-radius;
+        background: touch.has-hover ? #6366F1 : #3A3A52;
+        opacity: touch.has-hover ? 1.0 : 0.6;
+        animate background, opacity { duration: 300ms; easing: ease-out; }
+    }
+
+    // Inner glass surface (the span overlay from btn-84)
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: parent.border-radius - 1px;
+        background: touch.pressed ? #252538 : (touch.has-hover ? #1C1C2E : #12121E);
+        border-width: touch.has-hover ? 1px : 0px;
+        border-color: rgba(99, 102, 241, 0.3);
+        animate background { duration: 200ms; easing: ease-out; }
+
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                text: root.text;
+                font-size: root.font-size;
+                font-weight: root.font-weight;
+                color: touch.has-hover ? #A5B4FC : root.text-color;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+                animate color { duration: 200ms; }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// ================= BTN-112: CIRCUIT TRACER NEON BUTTON =================
+// Based on button.css: Cyberpunk border with neon glow fill on hover.
+component CircuitTracerButton inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 13px;
+    in property <int> font-weight: 800;
+    in property <color> accent: #6366F1;
+    in property <color> text-color: #A5B4FC;
+    callback clicked;
+
+    clip: true;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: touch.has-hover ? root.accent : rgba(255, 255, 255, 0.16);
+    background: touch.has-hover ? root.accent : rgba(18, 18, 28, 0.8);
+
+    animate background { duration: 350ms; easing: ease-out; }
+    animate border-color { duration: 350ms; easing: ease-out; }
+
+    // Top beam tracer
+    Rectangle {
+        y: 0px;
+        height: 2px;
+        width: parent.width * 0.4;
+        x: touch.has-hover ? parent.width : -self.width;
+        background: root.accent;
+        opacity: touch.has-hover ? 0.9 : 0.0;
+        animate x { duration: 500ms; easing: ease-out; }
+        animate opacity { duration: 200ms; }
+    }
+
+    // Right beam tracer
+    Rectangle {
+        x: parent.width - 2px;
+        width: 2px;
+        height: parent.height * 0.4;
+        y: touch.has-hover ? parent.height : -self.height;
+        background: root.accent;
+        opacity: touch.has-hover ? 0.9 : 0.0;
+        animate y { duration: 500ms; delay: 140ms; easing: ease-out; }
+        animate opacity { duration: 200ms; delay: 140ms; }
+    }
+
+    // Bottom beam tracer
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        width: parent.width * 0.4;
+        x: touch.has-hover ? -self.width : parent.width;
+        background: root.accent;
+        opacity: touch.has-hover ? 0.9 : 0.0;
+        animate x { duration: 500ms; delay: 280ms; easing: ease-out; }
+        animate opacity { duration: 200ms; delay: 280ms; }
+    }
+
+    // Left beam tracer
+    Rectangle {
+        x: 0px;
+        width: 2px;
+        height: parent.height * 0.4;
+        y: touch.has-hover ? -self.height : parent.height;
+        background: root.accent;
+        opacity: touch.has-hover ? 0.9 : 0.0;
+        animate y { duration: 500ms; delay: 420ms; easing: ease-out; }
+        animate opacity { duration: 200ms; delay: 420ms; }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            text: root.text;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            color: touch.has-hover ? #FFFFFF : root.text-color;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            animate color { duration: 350ms; }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// ================= BTN-166: CYBER SKEWED UTILITY BUTTON =================
+// Based on other buton.css: Skewed container with sliding fill sweep on hover.
+component CyberSkewButton inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 12px;
+    in property <int> font-weight: 700;
+    in property <color> base-bg: #6366F1;
+    in property <color> text-color: #FFFFFF;
+    in property <bool> subtle: false;
+    callback clicked;
+
+    border-radius: 5px;
+    background: root.subtle ? #252538 : root.base-bg;
+    border-width: root.subtle ? 1px : 0px;
+    border-color: rgba(255, 255, 255, 0.12);
+    clip: true;
+
+    // Slide-fill sweep overlay (::before from btn-166)
+    Rectangle {
+        x: touch.has-hover ? 0px : parent.width;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #14141E;
+        opacity: touch.has-hover ? 1.0 : 0.0;
+        border-radius: parent.border-radius;
+        animate x, opacity { duration: 350ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            font-size: root.font-size;
+            font-weight: root.font-weight;
+            color: touch.has-hover ? #38BDF8 : (root.subtle ? #E2E8F0 : root.text-color);
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            animate color { duration: 250ms; }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Animated Sidebar Nav Item Component
+component NavButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <bool> active: false;
+    callback clicked;
+
+    height: 38px;
+    border-radius: 8px;
+    background: root.active ? #1F1F32 : (touch.pressed ? #171726 : (touch.has-hover ? rgba(255, 255, 255, 0.05) : transparent));
+    border-width: root.active ? 1px : (touch.has-hover ? 1px : 0px);
+    border-color: root.active ? #6366F1 : rgba(255, 255, 255, 0.08);
+
+    animate background { duration: 130ms; easing: ease-out; }
+    animate border-color { duration: 130ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        spacing: 10px;
+        alignment: start;
+        Text { text: root.icon; font-size: 14px; vertical-alignment: center; }
+        Text {
+            text: root.title;
+            font-size: 13px;
+            font-weight: 600;
+            color: root.active ? #A5B4FC : (touch.has-hover ? #F8FAFC : #94A3B8);
+            vertical-alignment: center;
+            animate color { duration: 130ms; }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Animated Platform Chip Component
+component PlatformChip inherits Rectangle {
+    in property <string> name;
+    in property <color> tag-color;
+    callback clicked;
+
+    height: 26px;
+    background: touch.pressed ? #2A2A3E : (touch.has-hover ? #222234 : #181824);
+    border-radius: 12px;
+    border-width: touch.has-hover ? 1px : 0px;
+    border-color: rgba(255, 255, 255, 0.2);
+
+    animate background { duration: 140ms; easing: ease-out; }
+    animate border-color { duration: 140ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.name;
+            font-size: 11px;
+            font-weight: 600;
+            color: root.tag-color;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Silk Save Studio — Pure Rust Desktop Workstation";
+    min-width: 880px;
+    min-height: 600px;
+    preferred-width: 1040px;
+    preferred-height: 680px;
+    background: #0B0B10;
+
+    in-out property <int> active_tab: 0; // 0: Downloader, 1: Transfers, 2: Library, 3: Converter, 4: Sniffer, 5: Vault
+    in-out property <bool> show_result: true;
+    in-out property <int> selected_format: 0; // 0: 1080p, 1: 720p, 2: 320k MP3, 3: 72k M4A
+    in-out property <string> media_title: "Trending Social Reel & Viral Master Audio (Full HD)";
+    in-out property <string> media_platform: "TikTok HD";
+    in-out property <string> status_message: "";
+    in-out property <string> input_url: "https://www.tiktok.com/@creator/video/7201828472";
+
+    callback trigger_download(string, int);
+    callback trigger_extract(string);
+    callback unlock_vault();
+
+    HorizontalLayout {
+        padding: 0px;
+        spacing: 0px;
+
+        // ================= LEFT SIDEBAR (DESKTOP) =================
+        Rectangle {
+            width: 230px;
+            background: #12121A;
+            border-width: 1px;
+            border-color: rgba(255, 255, 255, 0.06);
+
+            VerticalLayout {
+                padding: 0px;
+                spacing: 0px;
+
+                // Brand Header
+                Rectangle {
+                    height: 60px;
+                    background: #151520;
+                    border-width: 1px;
+                    border-color: rgba(255, 255, 255, 0.05);
+
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        alignment: start;
+
+                        Rectangle {
+                            width: 34px;
+                            height: 34px;
+                            border-radius: 9px;
+                            background: #6366F1;
+                            Text {
+                                text: "⚡";
+                                font-size: 18px;
+                                color: #FFFFFF;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: "Silk Save Studio";
+                                font-size: 14px;
+                                font-weight: 800;
+                                color: #F8FAFC;
+                            }
+                            Text {
+                                text: "PURE RUST DESKTOP";
+                                font-size: 9px;
+                                font-weight: 700;
+                                color: #06B6D4;
+                            }
+                        }
+                    }
+                }
+
+                // Nav Group
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 4px;
+                    alignment: start;
+
+                    Text {
+                        text: "WORKSTATION";
+                        font-size: 10px;
+                        font-weight: 800;
+                        color: #64748B;
+                    }
+
+                    NavButton {
+                        icon: "⚡";
+                        title: "Downloader";
+                        active: root.active_tab == 0;
+                        clicked => { root.active_tab = 0; }
+                    }
+
+                    NavButton {
+                        icon: "📥";
+                        title: "Transfers";
+                        active: root.active_tab == 1;
+                        clicked => { root.active_tab = 1; }
+                    }
+
+                    NavButton {
+                        icon: "📂";
+                        title: "Library";
+                        active: root.active_tab == 2;
+                        clicked => { root.active_tab = 2; }
+                    }
+
+                    Text {
+                        text: "STUDIO TOOLS";
+                        font-size: 10px;
+                        font-weight: 800;
+                        color: #64748B;
+                    }
+
+                    NavButton {
+                        icon: "🎵";
+                        title: "Converter";
+                        active: root.active_tab == 3;
+                        clicked => { root.active_tab = 3; }
+                    }
+
+                    NavButton {
+                        icon: "🌐";
+                        title: "Stream Sniffer";
+                        active: root.active_tab == 4;
+                        clicked => { root.active_tab = 4; }
+                    }
+
+                    NavButton {
+                        icon: "🔐";
+                        title: "Encrypted Vault";
+                        active: root.active_tab == 5;
+                        clicked => { root.active_tab = 5; }
+                    }
+                }
+
+                // Sidebar Footer (Storage & Directory)
+                Rectangle {
+                    height: 80px;
+                    background: #0E0E15;
+                    border-width: 1px;
+                    border-color: rgba(255, 255, 255, 0.05);
+
+                    VerticalLayout {
+                        padding: 12px;
+                        alignment: center;
+                        spacing: 6px;
+
+                        Text {
+                            text: "Storage: Downloads/SilkSave";
+                            font-size: 10.5px;
+                            color: #94A3B8;
+                        }
+
+                        CyberSkewButton {
+                            height: 32px;
+                            text: "📂 Open in Explorer";
+                            subtle: true;
+                            font-size: 11px;
+                            font-weight: 700;
+                            clicked => {
+                                // Action to open directory
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ================= RIGHT WORKSPACE (DESKTOP) =================
+        VerticalLayout {
+            padding: 0px;
+            spacing: 0px;
+
+            // Top Header Bar (Clean Minimalist: Removed green pill, speed button & VIP button as requested)
+            Rectangle {
+                height: 60px;
+                background: #12121A;
+                border-width: 1px;
+                border-color: rgba(255, 255, 255, 0.06);
+
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    alignment: start;
+
+                    Text {
+                        text: root.active_tab == 0 ? "Downloader Workstation" :
+                              root.active_tab == 1 ? "Active Transfers" :
+                              root.active_tab == 2 ? "Media Library" :
+                              root.active_tab == 3 ? "Lossless Converter" :
+                              root.active_tab == 4 ? "Live Stream Sniffer" : "Encrypted Vault";
+                        font-size: 16px;
+                        font-weight: 800;
+                        color: #F8FAFC;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // Main Canvas
+            ScrollView {
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 20px;
+
+                    // ---------------- TAB 0: DOWNLOADER ----------------
+                    if root.active_tab == 0: VerticalLayout {
+                        spacing: 20px;
+
+                        // Wide Hero Input Panel
+                        Rectangle {
+                            background: #12121A;
+                            border-radius: 14px;
+                            border-width: 1px;
+                            border-color: rgba(255, 255, 255, 0.08);
+                            height: 110px;
+
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 12px;
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+
+                                    LineEdit {
+                                        text <=> root.input_url;
+                                        placeholder-text: "Paste URL from TikTok, Instagram Reels, Facebook, YouTube, X, Reddit, Pinterest...";
+                                        font-size: 13px;
+                                    }
+
+                                    CyberSkewButton {
+                                        width: 85px;
+                                        height: 38px;
+                                        text: "📋 Paste";
+                                        subtle: true;
+                                        font-size: 12px;
+                                        clicked => {
+                                            // Paste action
+                                        }
+                                    }
+
+                                    CircuitTracerButton {
+                                        width: 155px;
+                                        height: 38px;
+                                        text: "⚡ Analyze Link";
+                                        accent: #6366F1;
+                                        font-size: 13px;
+                                        font-weight: 800;
+                                        clicked => {
+                                            root.show_result = true;
+                                            root.trigger_extract(root.input_url);
+                                        }
+                                    }
+                                }
+
+                                // Platform chips with smooth hover animation
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Supported:"; font-size: 11px; font-weight: 700; color: #64748B; vertical-alignment: center; }
+
+                                    PlatformChip {
+                                        name: "TikTok";
+                                        tag-color: #00F2FE;
+                                        clicked => { root.input_url = "https://www.tiktok.com/@creative/video/81928491"; }
+                                    }
+                                    PlatformChip {
+                                        name: "Instagram";
+                                        tag-color: #E1306C;
+                                        clicked => { root.input_url = "https://www.instagram.com/reel/C3x9182aPq/"; }
+                                    }
+                                    PlatformChip {
+                                        name: "Facebook";
+                                        tag-color: #1877F2;
+                                        clicked => { root.input_url = "https://www.facebook.com/watch/?v=9281749182"; }
+                                    }
+                                    PlatformChip {
+                                        name: "X / Twitter";
+                                        tag-color: #FFFFFF;
+                                        clicked => { root.input_url = "https://x.com/tech_insider/status/1782910482"; }
+                                    }
+                                    PlatformChip {
+                                        name: "YouTube";
+                                        tag-color: #FF0000;
+                                        clicked => { root.input_url = "https://youtube.com/shorts/3910fjkq82"; }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Wide Split Media Inspector Panel
+                        if root.show_result: Rectangle {
+                            background: #12121A;
+                            border-radius: 14px;
+                            border-width: 1px;
+                            border-color: rgba(255, 255, 255, 0.08);
+                            height: 220px;
+
+                            HorizontalLayout {
+                                padding: 18px;
+                                spacing: 24px;
+
+                                // Left Preview & Meta
+                                VerticalLayout {
+                                    width: 320px;
+                                    spacing: 8px;
+
+                                    Rectangle {
+                                        height: 120px;
+                                        border-radius: 10px;
+                                        background: #181824;
+                                        border-width: 1px;
+                                        border-color: rgba(255, 255, 255, 0.06);
+
+                                        Text {
+                                            text: "🎬 Media Stream Ready";
+                                            font-size: 15px;
+                                            font-weight: 700;
+                                            color: #A5B4FC;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.media_title;
+                                        font-size: 13px;
+                                        font-weight: 700;
+                                        color: #F8FAFC;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: root.media_platform + " • Full HD • Original Sound";
+                                        font-size: 11px;
+                                        color: #94A3B8;
+                                    }
+                                }
+
+                                // Right Format Selection Table with Animated Buttons
+                                VerticalLayout {
+                                    spacing: 8px;
+
+                                    Text {
+                                        text: "SELECT TARGET RESOLUTION & CODEC";
+                                        font-size: 11px;
+                                        font-weight: 800;
+                                        color: #64748B;
+                                    }
+
+                                    // 1080p Row
+                                    Rectangle {
+                                        height: 38px;
+                                        border-radius: 8px;
+                                        background: #181824;
+                                        HorizontalLayout {
+                                            padding-left: 12px; padding-right: 12px; alignment: space-between;
+                                            Text { text: "1080p Full HD (60fps) • 34.2 MB • H.264"; font-size: 12px; font-weight: 600; color: #10B981; vertical-alignment: center; }
+                                            RainbowDownloadButton {
+                                                width: 110px;
+                                                height: 30px;
+                                                text: "⬇ Download";
+                                                clicked => { root.trigger_download(root.input_url, 0); }
+                                            }
+                                        }
+                                    }
+
+                                    // 720p Row
+                                    Rectangle {
+                                        height: 38px;
+                                        border-radius: 8px;
+                                        background: #181824;
+                                        HorizontalLayout {
+                                            padding-left: 12px; padding-right: 12px; alignment: space-between;
+                                            Text { text: "720p HD (30fps) • 18.4 MB • H.264"; font-size: 12px; font-weight: 600; color: #F8FAFC; vertical-alignment: center; }
+                                            RainbowDownloadButton {
+                                                width: 110px;
+                                                height: 30px;
+                                                text: "⬇ Download";
+                                                clicked => { root.trigger_download(root.input_url, 1); }
+                                            }
+                                        }
+                                    }
+
+                                    // 320k Audio Row
+                                    Rectangle {
+                                        height: 38px;
+                                        border-radius: 8px;
+                                        background: #181824;
+                                        HorizontalLayout {
+                                            padding-left: 12px; padding-right: 12px; alignment: space-between;
+                                            Text { text: "320 kbps Studio Audio • 4.8 MB • MP3"; font-size: 12px; font-weight: 600; color: #F59E0B; vertical-alignment: center; }
+                                            RainbowDownloadButton {
+                                                width: 120px;
+                                                height: 30px;
+                                                text: "🎵 Extract MP3";
+                                                clicked => { root.trigger_download(root.input_url, 2); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Live Active Transfers Table
+                        Text {
+                            text: "ACTIVE WORKSTATION TRANSFERS";
+                            font-size: 11px;
+                            font-weight: 800;
+                            color: #64748B;
+                        }
+
+                        Rectangle {
+                            background: #12121A;
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: rgba(255, 255, 255, 0.08);
+                            height: 70px;
+
+                            HorizontalLayout {
+                                padding-left: 16px; padding-right: 16px; spacing: 16px; alignment: space-between;
+                                Text { text: "🎬"; font-size: 24px; vertical-alignment: center; }
+                                VerticalLayout {
+                                    alignment: center; spacing: 3px;
+                                    Text { text: "TikTok_Dance_Challenge_1080p.mp4"; font-size: 13px; font-weight: 700; color: #F8FAFC; }
+                                    Text { text: "68% (23.2 MB / 34.2 MB) • 11.4 MB/s • ETA: 00:02"; font-size: 11px; color: #06B6D4; }
+                                }
+                                CyberSkewButton {
+                                    width: 85px;
+                                    height: 30px;
+                                    text: "⏸ Pause";
+                                    subtle: true;
+                                    font-size: 11px;
+                                }
+                            }
+                        }
+                    }
+
+                    // ---------------- TAB 1: TRANSFERS ----------------
+                    if root.active_tab == 1: VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "ALL COMPLETED & ACTIVE TRANSFERS"; font-size: 12px; font-weight: 800; color: #64748B; }
+                        Rectangle {
+                            background: #12121A; border-radius: 12px; height: 60px;
+                            HorizontalLayout {
+                                padding-left: 16px; padding-right: 16px; alignment: space-between;
+                                Text { text: "YouTube_Tech_Review_4K.mp4 • 142.8 MB • Finished"; font-size: 12px; color: #10B981; vertical-alignment: center; }
+                                Text { text: "📂 In Downloads"; font-size: 11px; color: #94A3B8; vertical-alignment: center; }
+                            }
+                        }
+                    }
+
+                    // ---------------- TAB 2: LIBRARY ----------------
+                    if root.active_tab == 2: VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "MEDIA LIBRARY EXPLORER"; font-size: 12px; font-weight: 800; color: #64748B; }
+                        Rectangle {
+                            background: #12121A; border-radius: 12px; height: 120px;
+                            VerticalLayout {
+                                alignment: center; spacing: 12px;
+                                Text { text: "📁 24 Videos & 12 Audio Files Indexed in Downloads/SilkSave"; font-size: 13px; color: #F8FAFC; horizontal-alignment: center; }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    CyberSkewButton {
+                                        width: 170px;
+                                        height: 36px;
+                                        text: "📂 Open Explorer";
+                                        font-size: 12px;
+                                        font-weight: 800;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---------------- TAB 3: CONVERTER ----------------
+                    if root.active_tab == 3: VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "LOSSLESS VIDEO TO AUDIO REMUXER"; font-size: 12px; font-weight: 800; color: #64748B; }
+                        Rectangle {
+                            background: #12121A; border-radius: 14px; height: 180px;
+                            VerticalLayout {
+                                alignment: center; spacing: 10px;
+                                Text { text: "🎛️"; font-size: 36px; horizontal-alignment: center; }
+                                Text { text: "Drop Video File Here to Demux Audio Track"; font-size: 14px; font-weight: 700; color: #F8FAFC; horizontal-alignment: center; }
+                                Text { text: "Zero re-encoding quality loss • Output formats: MP3, M4A, FLAC, WAV"; font-size: 11px; color: #94A3B8; horizontal-alignment: center; }
+                            }
+                        }
+                    }
+
+                    // ---------------- TAB 4: SNIFFER ----------------
+                    if root.active_tab == 4: VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "LIVE STREAM SNIFFER"; font-size: 12px; font-weight: 800; color: #64748B; }
+                        Rectangle {
+                            background: #12121A; border-radius: 14px; height: 80px;
+                            VerticalLayout {
+                                padding: 14px; alignment: space-between;
+                                Text { text: "🎯 Intercepted Stream: video_stream_720p.m3u8"; font-size: 12px; font-weight: 700; color: #10B981; }
+                                RainbowDownloadButton {
+                                    height: 32px;
+                                    text: "⚡ Capture Stream to MP4";
+                                }
+                            }
+                        }
+                    }
+
+                    // ---------------- TAB 5: VAULT ----------------
+                    if root.active_tab == 5: VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "CHACHA20-POLY1305 SECURE LOCKER"; font-size: 12px; font-weight: 800; color: #64748B; }
+                        Rectangle {
+                            background: #12121A; border-radius: 14px; height: 180px;
+                            VerticalLayout {
+                                alignment: center; spacing: 14px;
+                                Text { text: "🔐"; font-size: 38px; horizontal-alignment: center; }
+                                Text { text: "Authenticated 256-Bit Encrypted Vault"; font-size: 14px; font-weight: 700; color: #F8FAFC; horizontal-alignment: center; }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    CircuitTracerButton {
+                                        width: 230px;
+                                        height: 40px;
+                                        text: "🔑 Unlock with Master PIN";
+                                        accent: #10B981;
+                                        font-size: 13px;
+                                        font-weight: 800;
+                                        clicked => { root.unlock_vault(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -732,8 +732,38 @@ pub async fn run_ffmpeg_manifest_merge(
 
     let mut child = cmd.spawn().map_err(|e| format!("Failed to spawn FFmpeg: {}", e))?;
     let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
     let app_out = app.clone();
     let tid_out = task_id.clone();
+
+    // FFmpeg is chatty on stderr. It has to be drained: a full pipe buffer blocks the
+    // process, and the last lines are the only useful part of a failure message.
+    let err_buf: Arc<std::sync::Mutex<Vec<String>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+    let err_clone = Arc::clone(&err_buf);
+    let err_task = tokio::spawn(async move {
+        if let Some(err) = stderr {
+            let mut reader = BufReader::new(err);
+            let mut buf = Vec::new();
+            loop {
+                buf.clear();
+                match reader.read_until(b'\n', &mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        let line = String::from_utf8_lossy(&buf).trim().to_string();
+                        if line.is_empty() {
+                            continue;
+                        }
+                        let mut g = err_clone.lock().unwrap_or_else(|e| e.into_inner());
+                        g.push(line);
+                        if g.len() > 40 {
+                            g.remove(0);
+                        }
+                    }
+                }
+            }
+        }
+    });
 
     let out_task = tokio::spawn(async move {
         if let Some(out) = stdout {
@@ -768,6 +798,7 @@ pub async fn run_ffmpeg_manifest_merge(
             if *cancel_rx.borrow() {
                 let _ = child.kill().await;
                 let _ = out_task.await;
+                let _ = err_task.await;
                 let _ = db.update_download_status(&task_id, DownloadStatus::Cancelled, Some(chrono::Utc::now()));
                 return Err("Cancelled".into());
             }
@@ -775,6 +806,7 @@ pub async fn run_ffmpeg_manifest_merge(
         }
     };
     let _ = out_task.await;
+    let _ = err_task.await;
 
     if exit_status.map(|s| s.success()).unwrap_or(false) && output_path.exists() {
         let sz = std::fs::metadata(&output_path).map(|m| m.len()).unwrap_or(0);
@@ -782,7 +814,27 @@ pub async fn run_ffmpeg_manifest_merge(
             return Ok(sz);
         }
     }
-    Err("FFmpeg HLS/DASH merge failed (stream may be DRM-protected or expired)".into())
+
+    // Do not leave a half-written file behind under the final name: it would be picked up
+    // as a completed download and a retry would think the work was already done.
+    let _ = std::fs::remove_file(&output_path);
+
+    let tail = {
+        let g = err_buf.lock().unwrap_or_else(|e| e.into_inner());
+        g.iter()
+            .rev()
+            .take(6)
+            .rev()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" | ")
+    };
+
+    if tail.is_empty() {
+        Err("FFmpeg HLS/DASH merge failed (stream may be DRM-protected or expired)".into())
+    } else {
+        Err(format!("FFmpeg merge failed: {}", tail))
+    }
 }
 
 pub fn launch_sniffer_webview(app: &AppHandle, target_url: &str) -> Result<(), String> {

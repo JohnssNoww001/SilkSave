@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capability for Silk Save main window","local":true,"windows":["main"],"permissions":["core:default","notification:default","updater:default"]}}

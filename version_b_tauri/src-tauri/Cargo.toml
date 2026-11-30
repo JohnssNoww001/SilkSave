@@ -1,0 +1,16 @@
+[package]
+name = "snapsave-desktop"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+snapsave-core = { path = "../../rust/core" }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+chrono = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "cookies", "json"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

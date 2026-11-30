@@ -2,6 +2,14 @@ use url::Url;
 use regex::Regex;
 use crate::models::Platform;
 
+/// True when `host` is exactly `domain` or a subdomain of it.
+///
+/// A plain `contains` check is wrong here: `box.com` and `linux.com` both contain
+/// `x.com` and were being classified as Twitter/X.
+fn host_is(host: &str, domain: &str) -> bool {
+    host == domain || host.ends_with(&format!(".{domain}"))
+}
+
 /// Detect which platform a URL belongs to and clean it
 pub fn detect_platform(input: &str) -> (Platform, String) {
     let cleaned = clean_url(input);
@@ -9,23 +17,32 @@ pub fn detect_platform(input: &str) -> (Platform, String) {
     let platform = match parse_host(&cleaned) {
         Some(host) => {
             let host = host.to_lowercase();
-            if host.contains("tiktok.com") || host.contains("vm.tiktok.com") {
+            if host_is(&host, "tiktok.com") || host_is(&host, "vm.tiktok.com") {
                 Platform::TikTok
-            } else if host.contains("instagram.com") || host.contains("instagr.am") {
+            } else if host_is(&host, "instagram.com") || host_is(&host, "instagr.am") {
                 Platform::Instagram
-            } else if host.contains("facebook.com") || host.contains("fb.watch") || host.contains("fb.com") {
+            } else if host_is(&host, "facebook.com")
+                || host_is(&host, "fb.watch")
+                || host_is(&host, "fb.com")
+            {
                 Platform::Facebook
-            } else if host.contains("twitter.com") || host.contains("x.com") || host.contains("t.co") {
+            } else if host_is(&host, "twitter.com")
+                || host_is(&host, "x.com")
+                || host_is(&host, "t.co")
+            {
                 Platform::Twitter
-            } else if host.contains("pinterest.com") || host.contains("pin.it") {
+            } else if host_is(&host, "pinterest.com") || host_is(&host, "pin.it") {
                 Platform::Pinterest
-            } else if host.contains("reddit.com") || host.contains("redd.it") || host.contains("v.redd.it") {
+            } else if host_is(&host, "reddit.com")
+                || host_is(&host, "redd.it")
+                || host_is(&host, "v.redd.it")
+            {
                 Platform::Reddit
-            } else if host.contains("youtube.com") || host.contains("youtu.be") {
+            } else if host_is(&host, "youtube.com") || host_is(&host, "youtu.be") {
                 Platform::YouTube
-            } else if host.contains("snapchat.com") {
+            } else if host_is(&host, "snapchat.com") {
                 Platform::Snapchat
-            } else if host.contains("likee.video") || host.contains("likee.com") {
+            } else if host_is(&host, "likee.video") || host_is(&host, "likee.com") {
                 Platform::Likee
             } else {
                 Platform::Unknown
@@ -37,12 +54,40 @@ pub fn detect_platform(input: &str) -> (Platform, String) {
     (platform, cleaned)
 }
 
+/// Bare `youtube.com/watch?v=…` (no scheme) is what people actually paste.
+fn looks_like_bare_domain(s: &str) -> bool {
+    if s.chars().any(|c| c.is_whitespace()) {
+        return false;
+    }
+    let host_part = s.split(['/', '?', '#']).next().unwrap_or("");
+    if host_part.is_empty() || host_part.starts_with('.') {
+        return false;
+    }
+    match host_part.rsplit_once('.') {
+        Some((name, tld)) => {
+            !name.is_empty()
+                && tld.len() >= 2
+                && tld.chars().all(|c| c.is_ascii_alphabetic())
+        }
+        None => false,
+    }
+}
+
 /// Strip tracking parameters and normalize the URL
 fn clean_url(input: &str) -> String {
     let trimmed = input.trim();
 
+    // Accept scheme-less links and give them a scheme so the host parses.
+    let candidate = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else if looks_like_bare_domain(trimmed) {
+        format!("https://{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
+
     // Try to parse as URL
-    if let Ok(mut url) = Url::parse(trimmed) {
+    if let Ok(mut url) = Url::parse(&candidate) {
         // Remove common tracking params
         let tracking_params = [
             "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
@@ -121,5 +166,27 @@ mod tests {
         assert!(is_url("https://tiktok.com/video/123"));
         assert!(is_url("http://instagram.com/reel/abc"));
         assert!(!is_url("not a url"));
+    }
+
+    #[test]
+    fn test_host_matching_is_not_substring() {
+        // These used to match `x.com` as a substring and be labelled Twitter.
+        for host in ["https://box.com/f/abc", "https://www.linux.com/x", "https://test.com/v/1"] {
+            let (platform, _) = detect_platform(host);
+            assert_eq!(platform, Platform::Unknown, "{host} should not be Twitter");
+        }
+        assert_eq!(detect_platform("https://x.com/user/status/1").0, Platform::Twitter);
+        assert_eq!(detect_platform("https://mobile.twitter.com/a").0, Platform::Twitter);
+        assert_eq!(detect_platform("https://t.co/abc").0, Platform::Twitter);
+    }
+
+    #[test]
+    fn test_scheme_less_url_is_detected() {
+        let (platform, cleaned) = detect_platform("youtube.com/watch?v=dQw4w9WgXcQ");
+        assert_eq!(platform, Platform::YouTube);
+        assert!(cleaned.starts_with("https://"));
+
+        let (platform, _) = detect_platform("vm.tiktok.com/ZMabcdef/");
+        assert_eq!(platform, Platform::TikTok);
     }
 }

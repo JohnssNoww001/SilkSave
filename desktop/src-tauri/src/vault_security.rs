@@ -8,9 +8,14 @@ use serde::{Deserialize, Serialize};
 
 use snapsave_core::models::VaultEntry;
 use snapsave_core::vault::{
-    derive_key_argon2id, random_bytes, secure_delete_file, unwrap_master_key, wrap_master_key,
-    VaultManager,
+    decrypt_file_with_key, derive_key_argon2id, encrypt_file_with_key, random_bytes,
+    secure_delete_file, unwrap_master_key, wrap_master_key, VaultManager,
 };
+
+/// The key v1 used for every vault file (a compile-time constant, therefore public).
+/// It is only ever used as the *source* key when re-encrypting a legacy vault, never as
+/// the master key of a migrated one.
+const LEGACY_V1_KEY: [u8; 32] = [0x53u8; 32];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VaultMetadata {
@@ -218,8 +223,21 @@ pub fn unlock_with_pin(
             return Err("Incorrect Master PIN.".into());
         }
         migrated = true;
-        // Preserve legacy static key for existing encrypted files while upgrading metadata
-        [0x53u8; 32]
+
+        // v1 encrypted every file with a compile-time constant, so that key is public.
+        // A migrated vault must NOT inherit it: mint a fresh random master key and
+        // re-encrypt every existing blob under it. If any blob cannot be re-encrypted,
+        // abort before touching metadata so the old vault stays readable.
+        let new_key = random_bytes::<32>();
+        let vault_dir = app_dir.join("vault");
+        let rekeyed = rekey_vault_blobs(&vault_dir, &LEGACY_V1_KEY, &new_key)?;
+        if rekeyed > 0 {
+            eprintln!(
+                "[SilkSave] Migrated {} legacy vault file(s) to a fresh master key.",
+                rekeyed
+            );
+        }
+        new_key
     } else {
         random_bytes::<32>()
     };
@@ -299,7 +317,13 @@ pub fn recover_with_key(
     new_pin: &str,
 ) -> Result<Vec<VaultEntry>, String> {
     validate_pin(new_pin)?;
-    let normalized = recovery_key.trim().to_uppercase();
+    // Accept the key however the user retypes it: "silk-abcd-efgh", "SILKABCDEFGH" and
+    // "silk abcd efgh" are the same secret.
+    let normalized: String = recovery_key
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_uppercase();
     if normalized.is_empty() {
         return Err("Enter your recovery key.".into());
     }
@@ -333,6 +357,93 @@ pub fn recover_with_key(
     vault_manager.list_entries().map_err(|e| e.to_string())
 }
 
+/// Re-encrypt every blob in `vault_dir` from `old_key` to `new_key`.
+///
+/// Two phases so a failure can never leave the vault half-migrated: every blob is first
+/// rewritten to `<name>.new` (originals untouched); only when all of them succeed are the
+/// originals swapped out. Any failure deletes the staged copies and aborts.
+pub fn rekey_vault_blobs(
+    vault_dir: &Path,
+    old_key: &[u8; 32],
+    new_key: &[u8; 32],
+) -> Result<usize, String> {
+    if !vault_dir.exists() {
+        return Ok(0);
+    }
+
+    let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
+
+    let entries = fs::read_dir(vault_dir).map_err(|e| e.to_string())?;
+    for item in entries {
+        let item = item.map_err(|e| e.to_string())?;
+        let path = item.path();
+        if !path.is_file() {
+            continue;
+        }
+        // Skip our own scratch files and anything that is not a container we wrote.
+        if matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("new") | Some("silk-tmp") | Some("bak")
+        ) {
+            continue;
+        }
+
+        let tag = uuid::Uuid::new_v4();
+        let plain_tmp = vault_dir.join(format!("rekey-{}.plain", tag));
+        let enc_new = path.with_extension("new");
+
+        let step = (|| -> Result<(), String> {
+            decrypt_file_with_key(&path, &plain_tmp, old_key)
+                .map_err(|e| format!("{}: {}", path.display(), e))?;
+            encrypt_file_with_key(&plain_tmp, &enc_new, new_key).map_err(|e| e.to_string())?;
+            Ok(())
+        })();
+
+        let _ = secure_delete_file(&plain_tmp);
+
+        match step {
+            Ok(()) => staged.push((path, enc_new)),
+            Err(e) => {
+                for (_, new_path) in &staged {
+                    let _ = fs::remove_file(new_path);
+                }
+                let _ = fs::remove_file(&enc_new);
+                return Err(format!(
+                    "Could not re-encrypt existing vault data ({}). Nothing was changed.",
+                    e
+                ));
+            }
+        }
+    }
+
+    // Phase 2: swap in the re-encrypted blobs, keeping a backup until each swap succeeds.
+    let count = staged.len();
+    let mut swapped: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (original, new_path) in staged {
+        let backup = original.with_extension("bak");
+        if fs::rename(&original, &backup).is_err() {
+            for (orig, bak) in swapped.iter().rev() {
+                let _ = fs::rename(bak, orig);
+            }
+            return Err("Could not swap re-encrypted vault files.".into());
+        }
+        if fs::rename(&new_path, &original).is_err() {
+            let _ = fs::rename(&backup, &original);
+            for (orig, bak) in swapped.iter().rev() {
+                let _ = fs::rename(bak, orig);
+            }
+            return Err("Could not swap re-encrypted vault files.".into());
+        }
+        swapped.push((original, backup));
+    }
+
+    for (_, backup) in swapped {
+        let _ = secure_delete_file(&backup);
+    }
+
+    Ok(count)
+}
+
 pub fn cleanup_vault_preview(app_dir: &Path) {
     let dir = preview_dir(app_dir);
     if !dir.exists() {
@@ -359,29 +470,72 @@ pub fn export_vault_archive(
     let meta = load_metadata(app_dir)
         .ok_or_else(|| "Vault metadata not found.".to_string())?;
     let entries = vault_manager.list_entries().map_err(|e| e.to_string())?;
-    let mut blobs = Vec::with_capacity(entries.len());
 
+    // Stream the archive: holding every blob (base64) in memory at once is an OOM on
+    // a multi-GB vault. Peak usage here is one file plus its base64 expansion.
+    let file = fs::File::create(dest_path).map_err(|e| e.to_string())?;
+    let mut w = std::io::BufWriter::new(file);
+    use std::io::Write as _;
+
+    write!(
+        w,
+        "{{\"format\":\"silkvault-v2\",\"created_at\":{},\"metadata\":{},\"blobs\":[",
+        serde_json::to_string(&Utc::now().to_rfc3339()).map_err(|e| e.to_string())?,
+        serde_json::to_string(&meta).map_err(|e| e.to_string())?
+    )
+    .map_err(|e| e.to_string())?;
+
+    let mut count = 0usize;
+    let mut first = true;
     for entry in entries {
         let p = Path::new(&entry.encrypted_path);
-        if p.exists() {
-            let raw = fs::read(p).map_err(|e| e.to_string())?;
-            blobs.push(ExportedVaultBlob {
-                entry,
-                blob_b64: B64.encode(raw),
-            });
+        if !p.exists() {
+            continue;
         }
+        let raw = fs::read(p).map_err(|e| e.to_string())?;
+        let blob_b64 = B64.encode(&raw);
+        drop(raw);
+
+        if !first {
+            write!(w, ",").map_err(|e| e.to_string())?;
+        }
+        write!(
+            w,
+            "{{\"entry\":{},\"blob_b64\":\"{}\"}}",
+            serde_json::to_string(&entry).map_err(|e| e.to_string())?,
+            blob_b64
+        )
+        .map_err(|e| e.to_string())?;
+        first = false;
+        count += 1;
     }
 
-    let count = blobs.len();
-    let archive = SilkVaultArchive {
-        format: "silkvault-v2".into(),
-        created_at: Utc::now().to_rfc3339(),
-        metadata: meta,
-        blobs,
-    };
-    let json = serde_json::to_string(&archive).map_err(|e| e.to_string())?;
-    fs::write(dest_path, json).map_err(|e| e.to_string())?;
+    write!(w, "]}}").map_err(|e| e.to_string())?;
+    w.flush().map_err(|e| e.to_string())?;
+
     Ok(count)
+}
+
+/// Reduce an untrusted name (e.g. from a backup archive) to a bare, safe file name.
+fn sanitize_entry_name(raw: &str) -> String {
+    let base = Path::new(raw)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    let cleaned: String = base
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    if trimmed.is_empty() {
+        "silk-entry".into()
+    } else {
+        trimmed.chars().take(120).collect()
+    }
 }
 
 pub fn import_vault_archive(
@@ -428,6 +582,9 @@ pub fn import_vault_archive(
         fs::write(&new_file, bytes).map_err(|e| e.to_string())?;
 
         let mut new_entry = item.entry;
+        // `original_name` comes from an untrusted archive and is later used as a write
+        // path when decrypting, so it must be reduced to a bare file name here.
+        new_entry.original_name = sanitize_entry_name(&new_entry.original_name);
         new_entry.encrypted_path = new_file.to_string_lossy().into_owned();
         vault_manager
             .register_imported_entry(&new_entry)

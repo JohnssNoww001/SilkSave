@@ -641,8 +641,47 @@ async fn spawn_queue_coordinator(app: AppHandle) {
 
                 for spec in to_launch {
                     let app_clone = app.clone();
-                    tokio::spawn(async move {
+                    let tid = spec.task_id.clone();
+                    let handle = tokio::spawn(async move {
                         execute_download_job(app_clone, spec).await;
+                    });
+
+                    // Supervise the task: if it panics or is aborted, its status would stay
+                    // "downloading" forever and, once `max_concurrent` jobs die that way, the
+                    // queue would never start anything again.
+                    let app_sup = app.clone();
+                    tokio::spawn(async move {
+                        if handle.await.is_err() {
+                            let st = app_sup.state::<AppState>();
+                            system::log_app_event(
+                                &st.app_dir,
+                                "ERROR",
+                                &format!("Download task {} crashed", tid),
+                            );
+                            let _ = st.db.update_download_status(
+                                &tid,
+                                DownloadStatus::Failed,
+                                Some(chrono::Utc::now()),
+                            );
+                            mark_job_terminal(&app_sup, &tid, "failed", 0.0).await;
+                            emit_progress(
+                                &app_sup,
+                                ProgressEventPayload {
+                                    task_id: tid.clone(),
+                                    status: "failed".into(),
+                                    progress: 0.0,
+                                    downloaded_str: "0 B".into(),
+                                    total_str: "--".into(),
+                                    speed: "Failed".into(),
+                                    eta: "--".into(),
+                                    filename: None,
+                                    file_size: None,
+                                    error: Some("Internal error: download task crashed".into()),
+                                },
+                            );
+                            refresh_taskbar_indicator(&app_sup).await;
+                            st.queue_notify.notify_one();
+                        }
                     });
                 }
             }
@@ -811,6 +850,34 @@ async fn execute_download_job(app: AppHandle, spec: DownloadJobSpec) {
             if p.status == DownloadStatus::Completed || p.status == DownloadStatus::Failed {
                 let _ = db_cb.update_download_status(&tid_cb, p.status, Some(chrono::Utc::now()));
             }
+
+            // The engine reports terminal states through this callback, not through the
+            // return value of `start_download` (which only spawns the transfer). Freeing
+            // the queue slot has to happen here or the job stays "downloading" forever.
+            if matches!(
+                p.status,
+                DownloadStatus::Completed | DownloadStatus::Failed | DownloadStatus::Cancelled
+            ) {
+                let app_term = app_cb.clone();
+                let tid_term = tid_cb.clone();
+                let label = match p.status {
+                    DownloadStatus::Completed => "complete",
+                    DownloadStatus::Cancelled => "cancelled",
+                    _ => "failed",
+                };
+                let final_pct = if p.status == DownloadStatus::Completed {
+                    100.0
+                } else {
+                    pct
+                };
+                tauri::async_runtime::spawn(async move {
+                    mark_job_terminal(&app_term, &tid_term, label, final_pct).await;
+                    refresh_taskbar_indicator(&app_term).await;
+                    check_queue_idle_shutdown(&app_term).await;
+                    let st = app_term.state::<AppState>();
+                    st.queue_notify.notify_one();
+                });
+            }
             let real_size = if p.status == DownloadStatus::Completed {
                 let p_str = out_path_verify.to_string_lossy().into_owned();
                 let _ = db_cb.update_download_metadata(&tid_cb, Some(&p_str), thumb_cb.as_deref(), false);
@@ -845,7 +912,26 @@ async fn execute_download_job(app: AppHandle, spec: DownloadJobSpec) {
             .start_download(spec.target_url.clone(), None, out_path, progress_cb)
             .await
         {
-            Ok(_) => mark_job_terminal(&app, &tid, "complete", 100.0).await,
+            Ok(engine_id) => {
+                // `start_download` only *spawns* the transfer: completion arrives through
+                // the progress callback above. Hook the job's stop signal to the engine so
+                // pause/cancel actually interrupts a direct HTTP download.
+                let engine = Arc::clone(&state.download_engine);
+                let mut stop_rx_direct = stop_rx;
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        match stop_rx_direct.changed().await {
+                            Ok(()) => {
+                                if *stop_rx_direct.borrow() {
+                                    let _ = engine.cancel_download(&engine_id).await;
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                });
+            }
             Err(e) => {
                 mark_job_terminal(&app, &tid, "failed", 0.0).await;
                 emit_progress(
@@ -941,12 +1027,15 @@ async fn run_ytdlp_download(
     let retries_str = app_settings.retries.to_string();
     let frags_str = app_settings.concurrent_fragments.to_string();
 
+    // Windows-only sanitisation would mangle legitimate titles on macOS/Linux.
+    #[cfg(target_os = "windows")]
+    cmd.arg("--windows-filenames");
+
     cmd.current_dir(&downloads_dir)
         .arg("--no-playlist")
         .arg("--continue")
         .arg("--no-warnings")
         .arg("--no-mtime")
-        .arg("--windows-filenames")
         .arg("--retries")
         .arg(&retries_str)
         .arg("--fragment-retries")
@@ -1607,7 +1696,9 @@ async fn retry_download(task_id: String, app: AppHandle, state: State<'_, AppSta
         None,
         None,
         None,
-        Some(true),
+        // Do not force thumbnail embedding on retry: `start_download` defaults to off
+        // and an unnecessary `--embed-thumbnail` can fail on formats that reject artwork.
+        None,
         Some(false),
         None,
         None,
@@ -2091,7 +2182,13 @@ async fn decrypt_vault_entry(
     let target_path = if open_after {
         let preview_dir = vault_security::preview_dir(&state.app_dir);
         let _ = std::fs::create_dir_all(&preview_dir);
-        preview_dir.join(&entry.original_name)
+        // Never trust a stored name as a path component: keep only the file name.
+        let safe_name = Path::new(&entry.original_name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or("silk-preview");
+        preview_dir.join(safe_name)
     } else {
         let picked = rfd::AsyncFileDialog::new()
             .set_title("Export Decrypted File")
@@ -2360,7 +2457,57 @@ fn main() {
     let vault_dir = app_dir.join("vault");
     let _ = std::fs::create_dir_all(&vault_dir);
 
-    let db = Arc::new(Database::new(&db_path.to_string_lossy()).expect("Failed to init SQLite db"));
+    let db = match Database::new(&db_path.to_string_lossy()) {
+        Ok(db) => Arc::new(db),
+        Err(first_err) => {
+            // A locked or corrupted database must not turn into a silent no-launch:
+            // `windows_subsystem = "windows"` hides the panic entirely.
+            let backup = app_dir.join(format!(
+                "snapsave.db.corrupt-{}",
+                chrono::Utc::now().timestamp()
+            ));
+            let _ = std::fs::rename(&db_path, &backup);
+            match Database::new(&db_path.to_string_lossy()) {
+                Ok(db) => {
+                    system::log_app_event(
+                        &app_dir,
+                        "WARN",
+                        &format!(
+                            "Database could not be opened ({}); started fresh, previous file kept at {}",
+                            first_err,
+                            backup.display()
+                        ),
+                    );
+                    Arc::new(db)
+                }
+                Err(second_err) => {
+                    let msg = format!(
+                        "Silk Save could not open its database.\n\n{}\n\nFolder: {}\nPrevious file: {}",
+                        second_err,
+                        app_dir.display(),
+                        backup.display()
+                    );
+                    system::log_app_event(&app_dir, "FATAL", &msg);
+                    let _ = rfd::MessageDialog::new()
+                        .set_title("Silk Save cannot start")
+                        .set_description(&msg)
+                        .set_level(rfd::MessageLevel::Error)
+                        .show();
+                    std::process::exit(1);
+                }
+            }
+        }
+    };
+
+    if let Ok(n) = db.reconcile_interrupted() {
+        if n > 0 {
+            system::log_app_event(
+                &app_dir,
+                "INFO",
+                &format!("Marked {} interrupted download(s) from a previous run as failed", n),
+            );
+        }
+    }
     let download_engine = Arc::new(DownloadEngine::new());
     let vault_manager = Arc::new(VaultManager::new_locked(Arc::clone(&db)));
 

@@ -329,6 +329,28 @@ async fn download_with_retry(
     Err(last_err.unwrap_or_else(|| SnapSaveError::Download("unknown error".into())))
 }
 
+/// Sentinel error text used to fall back from parallel chunks to a single stream.
+const RANGE_UNSUPPORTED: &str = "__range_unsupported__";
+
+/// Probe whether the server honours `Range` with a 1-byte request.
+///
+/// `Accept-Ranges: bytes` is only a hint — plenty of servers advertise it and then
+/// answer `200` anyway, which silently corrupts a multi-part download.
+async fn supports_ranges(client: &Client, url: &str) -> bool {
+    match client
+        .get(url)
+        .header("Range", "bytes=0-0")
+        .send()
+        .await
+    {
+        Ok(resp) => {
+            resp.status() == reqwest::StatusCode::PARTIAL_CONTENT
+                && resp.headers().get("content-range").is_some()
+        }
+        Err(_) => false,
+    }
+}
+
 /// Stream download to disk with resume support via Range headers.
 async fn download_streaming(
     client: &Client,
@@ -342,23 +364,37 @@ async fn download_streaming(
     progress: &ProgressCallback,
 ) -> Result<()> {
     // Check how much we already have on disk (for resume).
-    let existing_bytes = if output_path.exists() {
+    let mut existing_bytes = if output_path.exists() {
         async_fs::metadata(output_path).await?.len()
     } else {
         0
     };
 
-    *downloaded.lock().await = existing_bytes;
+    // Request, retrying once without Range if the server ignores it.
+    let mut use_range = existing_bytes > 0;
+    let response = loop {
+        let mut req = client.get(url);
+        if use_range {
+            req = req.header("Range", format!("bytes={}-", existing_bytes));
+        }
 
-    // Build request with Range if resuming.
-    let mut req = client.get(url);
-    if existing_bytes > 0 {
-        req = req.header("Range", format!("bytes={}-", existing_bytes));
-    }
+        let resp = req
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(|e| SnapSaveError::Download(e.to_string()))?;
 
-    let response = req.send().await?.error_for_status().map_err(|e| {
-        SnapSaveError::Download(e.to_string())
-    })?;
+        if use_range && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+            // The server sent the whole body instead of the requested range. Appending it
+            // to the partial file would duplicate the prefix, so start over from zero.
+            use_range = false;
+            existing_bytes = 0;
+            *downloaded.lock().await = 0;
+            continue;
+        }
+
+        break resp;
+    };
 
     // Determine total size.
     let content_length = response.content_length();
@@ -368,6 +404,7 @@ async fn download_streaming(
         content_length
     };
     *total.lock().await = total_size;
+    *downloaded.lock().await = existing_bytes;
 
     // Check whether we should use parallel chunks (only on fresh downloads
     // when the server reports a large Content-Length and accepts ranges).
@@ -380,7 +417,7 @@ async fn download_streaming(
                 .unwrap_or("")
                 .contains("bytes");
 
-            if ts >= CHUNK_SPLIT_THRESHOLD && accept_ranges {
+            if ts >= CHUNK_SPLIT_THRESHOLD && accept_ranges && supports_ranges(client, url).await {
                 // Drop the initial response and switch to parallel chunk mode.
                 drop(response);
                 return download_parallel_chunks(
@@ -396,14 +433,21 @@ async fn download_streaming(
         async_fs::create_dir_all(parent).await?;
     }
 
-    // Open file for appending (resume) or creating.
-    let mut file = tokio::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(output_path)
-        .await?;
+    // Open for truncation on a fresh/restarted transfer, append when resuming.
+    let mut file = if existing_bytes == 0 {
+        tokio::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(output_path)
+            .await?
+    } else {
+        tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(output_path)
+            .await?
+    };
 
-    let start = Instant::now();
     let mut bytes_since_last = 0u64;
     let mut last_progress = Instant::now();
 
@@ -444,6 +488,24 @@ async fn download_streaming(
     }
 
     file.flush().await?;
+
+    if cancel.is_cancelled() {
+        return Ok(());
+    }
+
+    // A stream that ends early (dropped connection) must not be reported as success: the
+    // retry loop can then resume it with a Range request instead of leaving a truncated
+    // file behind with a green tick in the UI.
+    if let Some(expected) = *total.lock().await {
+        let actual = *downloaded.lock().await;
+        if actual < expected {
+            return Err(SnapSaveError::Download(format!(
+                "incomplete transfer: {} of {} bytes received",
+                actual, expected
+            )));
+        }
+    }
+
     Ok(())
 }
 
@@ -505,6 +567,12 @@ async fn download_parallel_chunks(
                 .error_for_status()
                 .map_err(|e| SnapSaveError::Download(e.to_string()))?;
 
+            // If the server ignored the range it returned the whole file; writing that as
+            // one "part" would make the merged output many times too large.
+            if resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+                return Err(SnapSaveError::Download(RANGE_UNSUPPORTED.into()));
+            }
+
             let bytes = resp.bytes().await.map_err(|e| SnapSaveError::Network(e.to_string()))?;
 
             async_fs::write(&part_path, &bytes).await?;
@@ -532,10 +600,16 @@ async fn download_parallel_chunks(
     // Collect results.
     let mut part_paths = Vec::new();
     for h in handles {
-        let path = h
+        let outcome = h
             .await
-            .map_err(|e| SnapSaveError::Download(e.to_string()))??;
-        part_paths.push(path);
+            .map_err(|e| SnapSaveError::Download(e.to_string()))?;
+        match outcome {
+            Ok(path) => part_paths.push(path),
+            Err(e) => {
+                let _ = async_fs::remove_dir_all(&chunk_dir).await;
+                return Err(e);
+            }
+        }
     }
 
     // Merge chunks into final file.
@@ -605,7 +679,11 @@ async fn download_hls(
         }
     };
 
-    *total.lock().await = Some(segment_uris.len() as u64);
+    // HLS has no upfront byte total: report an unknown total and real byte progress.
+    // (Previously this stored the *segment count* in a byte field, so the UI showed
+    // e.g. "412 B" as the size of a video.)
+    *total.lock().await = None;
+    *downloaded.lock().await = 0;
 
     let mut output_file = async_fs::File::create(output_path).await?;
 
@@ -639,15 +717,16 @@ async fn download_hls(
 
         output_file.write_all(&data).await?;
 
-        {
+        let written_total = {
             let mut d = downloaded.lock().await;
-            *d = (i + 1) as u64;
-        }
+            *d += data.len() as u64;
+            *d
+        };
 
         progress(DownloadProgress {
             download_id: id.to_string(),
-            downloaded_bytes: (i + 1) as u64,
-            total_bytes: Some(segment_uris.len() as u64),
+            downloaded_bytes: written_total,
+            total_bytes: None,
             speed_bps: 0,
             status: *status.lock().await,
         });

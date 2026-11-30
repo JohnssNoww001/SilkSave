@@ -1,0 +1,14 @@
+[package]
+name = "snapsave-slint"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+snapsave-core = { path = "../rust/core" }
+slint = "1.9"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "cookies", "json"] }
+chrono = "0.4"
+
+[build-dependencies]
+slint-build = "1.9"
