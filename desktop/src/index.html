@@ -1,0 +1,3308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Silk Save</title>
+  <link rel="icon" type="image/svg+xml" href="silk-icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-base: #0B0B10;
+      --bg-surface: #12121A;
+      --bg-card: #181824;
+      --bg-card-hover: #1F1F30;
+      --bg-input: #151520;
+      --primary: #6366F1;
+      --primary-hover: #4F46E5;
+      --primary-glow: rgba(99, 102, 241, 0.25);
+      --accent-cyan: #06B6D4;
+      --accent-green: #10B981;
+      --accent-gold: #F59E0B;
+      --accent-rose: #F43F5E;
+      --border-subtle: rgba(255, 255, 255, 0.07);
+      --border-focus: rgba(99, 102, 241, 0.5);
+      --text-main: #F8FAFC;
+      --text-muted: #94A3B8;
+      --text-dim: #64748B;
+      --sidebar-width: 250px;
+      --topbar-height: 60px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif;
+      user-select: none;
+    }
+
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+    }
+
+    /* ================= DARK THEMED SCROLLBARS ================= */
+    ::-webkit-scrollbar {
+      width: 9px;
+      height: 9px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: rgba(11, 11, 16, 0.75);
+      border-radius: 8px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: rgba(99, 102, 241, 0.32);
+      border-radius: 8px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(99, 102, 241, 0.6);
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    /* ================= SIDEBAR ================= */
+    aside.sidebar {
+      width: var(--sidebar-width);
+      background-color: var(--bg-surface);
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 20;
+    }
+
+    .brand-section {
+      height: var(--topbar-height);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .brand-logo-img {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      object-fit: cover;
+      box-shadow: 0 4px 16px var(--primary-glow);
+      flex-shrink: 0;
+    }
+
+    .brand-text h1 {
+      font-family: 'Orbitron', 'Segoe UI Variable Display', 'Bahnschrift', sans-serif;
+      font-size: 21px;
+      font-weight: 900;
+      letter-spacing: 3px;
+      line-height: 1.1;
+      background: linear-gradient(135deg, #FFFFFF 0%, #5DF07A 55%, #06960E 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-badge {
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    /* Navigation list */
+    .nav-group {
+      padding: 16px 12px;
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-dim);
+      padding: 8px 12px 4px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+    }
+
+    .nav-item:hover {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-main);
+    }
+
+    .nav-item.active {
+      background: rgba(99, 102, 241, 0.12);
+      border-color: rgba(99, 102, 241, 0.3);
+      color: #A5B4FC;
+    }
+
+    .nav-icon {
+      font-size: 16px;
+      width: 20px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .nav-badge-count {
+      margin-left: auto;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 12px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+    }
+
+    /* Sidebar Footer */
+    .sidebar-footer {
+      padding: 14px 16px;
+      border-top: 1px solid var(--border-subtle);
+      background: rgba(0, 0, 0, 0.2);
+    }
+
+    .storage-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+
+    .storage-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .storage-bar-track {
+      width: 100%;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .storage-bar-fill {
+      height: 100%;
+      width: 32%;
+      background: linear-gradient(90deg, var(--primary), var(--accent-cyan));
+    }
+
+    /* ================= MAIN CONTENT ================= */
+    main.main-viewport {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background-color: var(--bg-base);
+      position: relative;
+    }
+
+    /* Top Navigation / Action Bar */
+    header.topbar {
+      height: var(--topbar-height);
+      border-bottom: 1px solid var(--border-subtle);
+      background-color: var(--bg-surface);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .page-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+    }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--accent-green);
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-weight: 600;
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .speed-value {
+      font-variant-numeric: tabular-nums;
+      animation: speed-glow 1.5s ease-in-out infinite;
+    }
+
+    @keyframes speed-glow {
+      0%, 100% { opacity: 1; text-shadow: 0 0 6px rgba(6, 182, 212, 0.45); }
+      50%      { opacity: 0.78; text-shadow: 0 0 16px rgba(6, 182, 212, 0.95); }
+    }
+
+    .speed-meter {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+      background: rgba(6, 182, 212, 0.1);
+      border: 1px solid rgba(6, 182, 212, 0.25);
+      padding: 5px 12px;
+      border-radius: 8px;
+    }
+
+
+    .btn-vip-gold {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(217, 119, 6, 0.25));
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #FBBF24;
+    }
+
+    .btn-vip-gold:hover {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.25), rgba(217, 119, 6, 0.35));
+      color: #FFF;
+    }
+
+    /* Content Area Scrollable */
+    .content-canvas {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+    }
+
+    .tab-view {
+      display: none;
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+
+    .tab-view.active {
+      display: block;
+      animation: fadeIn 0.2s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ================= DOWNLOADER VIEW ================= */
+    .hero-input-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+      margin-bottom: 24px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-input-panel::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, var(--primary), var(--accent-cyan), var(--accent-green));
+    }
+
+    .input-row-desktop {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .desktop-url-input-wrap {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+      height: 50px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding-right: 10px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .desktop-url-input-wrap:focus-within {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-glow);
+    }
+
+    .url-icon-tag {
+      position: absolute;
+      left: 14px;
+      color: var(--text-dim);
+      font-size: 15px;
+      pointer-events: none;
+    }
+
+    .desktop-url-input {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      border: none;
+      padding: 0 12px 0 42px;
+      font-size: 14px;
+      color: #FFF;
+      outline: none;
+    }
+
+    .btn-166.btn-inline-paste {
+      position: relative;
+      top: auto;
+      right: auto;
+      height: 34px;
+      padding: 0 14px;
+      font-size: 11.5px;
+      flex-shrink: 0;
+      margin-left: 6px;
+      z-index: 3;
+    }
+
+
+    /* Platform Ticker Bar */
+    .platform-ticker {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      overflow: visible;
+      padding-top: 4px;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    .platform-ticker::-webkit-scrollbar {
+      display: none;
+    }
+
+    .ticker-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-dim);
+      margin-right: 4px;
+      white-space: nowrap;
+    }
+
+    .platform-pill {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      padding: 5px 12px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+
+    .platform-pill:hover {
+      background: var(--bg-card-hover);
+      color: var(--text-main);
+      border-color: rgba(255, 255, 255, 0.15);
+      transform: translateY(-1px);
+    }
+
+    /* Media Inspector Panel (Two-Column Desktop Split) */
+    .media-inspector-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 24px;
+      display: none;
+      gap: 28px;
+      margin-bottom: 24px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .inspector-left {
+      width: 380px;
+      flex-shrink: 0;
+    }
+
+    .media-preview-container {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      margin-bottom: 14px;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .media-preview-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .media-duration-chip {
+      position: absolute;
+      bottom: 8px;
+      right: 8px;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(4px);
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #FFF;
+    }
+
+    .media-source-chip {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(15, 15, 22, 0.85);
+      border: 1px solid var(--border-subtle);
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--accent-cyan);
+    }
+
+    .media-title-text {
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.4;
+      margin-bottom: 6px;
+    }
+
+    .media-author-text {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Inspector Right: Format Matrix */
+    .inspector-right {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .format-switcher-tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+
+    .fmt-tab-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 700;
+      padding: 6px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s;
+    }
+
+    .fmt-tab-btn.active {
+      color: var(--text-main);
+      background: var(--bg-card);
+    }
+
+    .formats-table {
+      width: 100%;
+      border-collapse: collapse;
+      flex: 1;
+    }
+
+    .formats-table th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .formats-table td {
+      padding: 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 13px;
+    }
+
+    .quality-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(99, 102, 241, 0.15);
+      color: #A5B4FC;
+    }
+
+
+    /* Live Queue & Active Transfers Table */
+    .section-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .section-title-desktop {
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-muted);
+    }
+
+    .transfers-table-wrap {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    .transfers-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .transfers-table.transfers-table-fixed {
+      table-layout: fixed;
+    }
+
+    .transfers-table.transfers-table-fixed td {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .col-ellipsis {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .transfers-table th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      padding: 12px 16px;
+      background: rgba(0, 0, 0, 0.2);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .transfers-table td {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 13px;
+      vertical-align: middle;
+    }
+
+    .transfers-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .file-name-cell {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .file-type-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      background: var(--bg-card);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+
+    .progress-bar-container {
+      width: 140px;
+    }
+
+    .progress-bar-track {
+      width: 100%;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 6px;
+      overflow: hidden;
+      margin-bottom: 4px;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary), var(--accent-cyan));
+      border-radius: 6px;
+    }
+
+    /* Action buttons in row */
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-icon-action {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 13px;
+      transition: all 0.15s;
+    }
+
+    .btn-icon-action:hover {
+      background: var(--bg-card-hover);
+      color: var(--text-main);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    /* ================= 1. BTN-84: RAINBOW CONIC ROTATING RGB GLOW DOWNLOAD BUTTON (downloadbuton.css) ================= */
+    .btn-84 {
+      --width_84: auto;
+      --height_84: 38px;
+      height: var(--height_84);
+      min-width: 125px;
+      width: auto;
+      position: relative;
+      border-radius: 8px;
+      outline: none;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+      background-color: transparent;
+      border: none;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      text-decoration: none;
+      z-index: 1;
+      font-family: Arial, Helvetica, sans-serif;
+      user-select: none;
+      vertical-align: middle;
+      padding: 2px;
+      flex-shrink: 0;
+    }
+
+    .btn-84 span {
+      position: relative;
+      height: 100%;
+      width: 100%;
+      font-family: inherit;
+      font-size: 12px;
+      letter-spacing: 0.5px;
+      font-weight: 700;
+      color: #fcfcfc;
+      background-color: #141420;
+      backdrop-filter: blur(25px);
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      padding: 0 16px;
+      white-space: nowrap;
+      transition: background-color 0.3s ease, color 0.3s ease;
+    }
+
+    .btn-84:hover span {
+      background-color: rgba(22, 22, 36, 0.92);
+      color: #ffffff;
+      text-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
+    }
+
+    .btn-84:after {
+      --bg-height_84: 420px;
+      --bg-width_84: 420px;
+      content: "";
+      height: var(--bg-height_84);
+      width: var(--bg-width_84);
+      position: absolute;
+      z-index: -1;
+      background: conic-gradient(#ff2e4e, #d960ff, #9264ff, #00b3f9, #06cd69, #ffcd00, #ff5c22, #ff2e4e);
+      left: calc(50% - var(--bg-width_84) / 2);
+      top: calc(50% - var(--bg-height_84) / 2);
+    }
+
+    .btn-84:hover:after {
+      animation: spin 2.5s linear infinite;
+    }
+
+    @keyframes spin {
+      100% {
+        transform: rotate(360deg);
+      }
+    }
+
+    .btn-84:active {
+      transform: scale(0.97);
+    }
+
+    /* ================= 2. BTN-112: CYBERPUNK NEON CIRCUIT TRACER BUTTON (button.css) ================= */
+    .btn-112 {
+      --border_color: #6366f1;
+      position: relative;
+      padding: 11px 26px;
+      outline: none;
+      border: solid 1px rgba(255, 255, 255, 0.16);
+      background: rgba(18, 18, 28, 0.8);
+      color: #a5b4fc;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      overflow: hidden;
+      font-weight: 800;
+      font-family: Arial, Helvetica, sans-serif;
+      cursor: pointer;
+      text-decoration: none;
+      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13.5px;
+      transition: all .35s ease;
+      border-radius: 6px;
+    }
+
+    .btn-112:hover {
+      background-color: var(--border_color);
+      color: #ffffff !important;
+      box-shadow: 0 0 25px rgba(99, 102, 241, 0.65);
+      border-color: var(--border_color);
+      transition-delay: 0.55s;
+    }
+
+    .btn-112:hover span.btn-beam {
+      transition: .5s;
+    }
+
+    .btn-112 span.btn-beam {
+      position: absolute;
+      display: block;
+      pointer-events: none;
+    }
+
+    .btn-112 span.btn-beam:nth-child(1) {
+      top: 0;
+      left: -100%;
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--border_color));
+    }
+
+    .btn-112 span.btn-beam:nth-child(2) {
+      top: -100%;
+      right: 0;
+      width: 2px;
+      height: 100%;
+      background: linear-gradient(180deg, transparent, var(--border_color));
+    }
+
+    .btn-112 span.btn-beam:nth-child(3) {
+      bottom: 0;
+      right: -100%;
+      width: 100%;
+      height: 2px;
+      background: linear-gradient(190deg, transparent, var(--border_color));
+    }
+
+    .btn-112 span.btn-beam:nth-child(4) {
+      bottom: -100%;
+      left: 0;
+      width: 2px;
+      height: 100%;
+      background: linear-gradient(360deg, transparent, var(--border_color));
+    }
+
+    .btn-112:hover span.btn-beam:nth-child(1) {
+      left: 100%;
+    }
+
+    .btn-112:hover span.btn-beam:nth-child(2) {
+      top: 100%;
+      transition-delay: .14s;
+    }
+
+    .btn-112:hover span.btn-beam:nth-child(3) {
+      right: 100%;
+      transition-delay: 0.28s;
+    }
+
+    .btn-112:hover span.btn-beam:nth-child(4) {
+      bottom: 100%;
+      transition-delay: 0.42s;
+    }
+
+    .btn-112:active {
+      background: #4338ca;
+      color: #ffffff;
+      transform: scale(0.97);
+    }
+
+    /* ================= 3. BTN-166: CYBER SKEWED UTILITY BUTTON (other buton.css) ================= */
+    .btn-166 {
+      --border_radius: 5px;
+      --bg_166: #6366f1;
+      background: var(--bg_166);
+      color: #fff;
+      border: none;
+      padding: 9px 18px;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      transform: skew(-22deg);
+      font-family: Arial, Helvetica, sans-serif;
+      cursor: pointer;
+      text-decoration: none;
+      user-select: none;
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      z-index: 1;
+      border-radius: var(--border_radius);
+      position: relative;
+      overflow: hidden;
+      transition: all 0.25s ease;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn-166 .btn-skew-content {
+      display: inline-flex;
+      transform: skew(22deg);
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .btn-166::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 100%;
+      left: 0;
+      background: #14141e;
+      opacity: 0;
+      z-index: -1;
+      transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+      border-radius: var(--border_radius);
+    }
+
+    .btn-166:hover {
+      color: #38bdf8;
+      box-shadow: 0 4px 16px rgba(56, 189, 248, 0.3);
+    }
+
+    .btn-166:hover::before {
+      left: 0;
+      right: 0;
+      opacity: 1;
+    }
+
+    .btn-166:active {
+      transform: skew(-22deg) scale(0.96);
+    }
+
+    .btn-166.btn-subtle {
+      --bg_166: #252538;
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .platform-pill {
+      transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    }
+
+    .platform-pill:hover {
+      transform: translateY(-2px);
+      border-color: rgba(255, 255, 255, 0.3);
+      background: var(--bg-card-hover);
+    }
+
+    .platform-pill:active {
+      transform: translateY(1px) scale(0.96);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(6px);
+      z-index: 1000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-backdrop.active {
+      display: flex;
+    }
+
+    .modal-dialog {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 20px;
+      padding: 32px;
+      width: 440px;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+    }
+  
+    
+    /* ================= SECURE VAULT UI ================= */
+    .vault-header-sub {
+      font-size: 11.5px;
+      color: var(--text-dim);
+      margin-top: 4px;
+    }
+
+    .vault-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #fca5a5;
+      background: rgba(244, 63, 94, 0.1);
+      border: 1px solid rgba(244, 63, 94, 0.28);
+      white-space: nowrap;
+    }
+
+    .vault-status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #f43f5e;
+      box-shadow: 0 0 8px #f43f5e;
+      animation: vault-dot-pulse 1.6s ease-in-out infinite;
+    }
+
+    .vault-layout {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .vault-hero {
+      position: relative;
+      overflow: hidden;
+      border-radius: 18px;
+      border: 1px solid rgba(99, 102, 241, 0.22);
+      background:
+        radial-gradient(circle at 50% 20%, rgba(99, 102, 241, 0.18), transparent 60%),
+        linear-gradient(160deg, #16162a 0%, #10101a 100%);
+      padding: 38px 32px 32px;
+      text-align: center;
+    }
+
+    .vault-hero-glow {
+      position: absolute;
+      top: -120px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 320px;
+      height: 320px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.22), transparent 70%);
+      pointer-events: none;
+      animation: vault-breathe 4s ease-in-out infinite;
+    }
+
+    .vault-shield {
+      position: relative;
+      width: 112px;
+      height: 112px;
+      margin: 0 auto 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .vault-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 1px solid rgba(99, 102, 241, 0.45);
+    }
+
+    .vault-ring-1 {
+      animation: vault-spin 12s linear infinite;
+      border-style: dashed;
+    }
+
+    .vault-ring-2 {
+      inset: 12px;
+      border-color: rgba(6, 182, 212, 0.4);
+      animation: vault-spin 8s linear infinite reverse;
+    }
+
+    .vault-lock {
+      position: relative;
+      z-index: 2;
+      width: 66px;
+      height: 66px;
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      background: linear-gradient(135deg, #6366f1, #4338ca);
+      box-shadow: 0 8px 26px rgba(99, 102, 241, 0.45), inset 0 1px rgba(255,255,255,0.25);
+      animation: vault-float 3s ease-in-out infinite;
+    }
+
+    .vault-title {
+      position: relative;
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: -0.3px;
+      margin-bottom: 10px;
+      color: #f8fafc;
+    }
+
+    .vault-subtitle {
+      position: relative;
+      font-size: 12.5px;
+      line-height: 1.65;
+      color: var(--text-muted);
+      max-width: 420px;
+      margin: 0 auto 22px;
+    }
+
+    .vault-feature-row {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .vault-feature {
+      font-size: 11px;
+      font-weight: 700;
+      color: #c7d2fe;
+      background: rgba(99, 102, 241, 0.12);
+      border: 1px solid rgba(99, 102, 241, 0.25);
+      padding: 6px 12px;
+      border-radius: 20px;
+    }
+
+    .vault-panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 18px;
+      padding: 26px;
+    }
+
+    .vault-panel-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .vault-panel-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      background: rgba(99, 102, 241, 0.15);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+    }
+
+    .vault-panel-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .vault-panel-sub {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    .vault-pin-wrap {
+      position: relative;
+      margin-bottom: 16px;
+    }
+
+    .vault-pin-input {
+      width: 100%;
+      height: 58px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      color: #fff;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 14px;
+      text-align: center;
+      padding: 0 44px 0 18px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .vault-pin-input::placeholder {
+      color: #4b4b63;
+      letter-spacing: 14px;
+    }
+
+    .vault-pin-input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-glow);
+    }
+
+    .vault-pin-icon {
+      position: absolute;
+      right: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 17px;
+      opacity: 0.7;
+    }
+
+    .vault-unlock-btn {
+      width: 100%;
+    }
+
+    .vault-unlock-btn span {
+      width: 100%;
+    }
+
+    .vault-hint {
+      text-align: center;
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 14px;
+    }
+
+    .vault-divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 24px 0 16px;
+      color: var(--text-dim);
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 1px;
+    }
+
+    .vault-divider::before, .vault-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border-subtle);
+    }
+
+    .vault-engine-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .vault-engine-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .vault-engine-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 7px var(--accent-green);
+    }
+
+    .vault-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 20px;
+    }
+
+    .vault-stat {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .vault-stat-icon {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 17px;
+      background: rgba(99, 102, 241, 0.12);
+      border: 1px solid rgba(99, 102, 241, 0.22);
+    }
+
+    .vault-stat-value {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .vault-stat-label {
+      font-size: 10.5px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    @keyframes vault-dot-pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+
+    @keyframes vault-spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes vault-float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+
+    @keyframes vault-breathe {
+      0%, 100% { opacity: 0.6; transform: translateX(-50%) scale(1); }
+      50% { opacity: 1; transform: translateX(-50%) scale(1.12); }
+    }
+
+    /* ================= PLAYLIST INSPECTOR ================= */
+    .playlist-inspector-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 22px 24px;
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+      margin-bottom: 24px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .playlist-header-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .playlist-controls-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .silk-select {
+      height: 38px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      color: var(--text-main);
+      padding: 0 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .silk-select:focus {
+      border-color: var(--primary);
+    }
+
+    .playlist-scroll-wrap {
+      max-height: 360px;
+      overflow-y: auto;
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.16);
+    }
+
+    .playlist-thumb-mini {
+      width: 68px;
+      height: 38px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: #000;
+      flex-shrink: 0;
+    }
+
+    .playlist-check {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .formats-scroll-wrap {
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+</style>
+</head>
+<body>
+
+  <!-- ================= SIDEBAR ================= -->
+  <aside class="sidebar">
+    <div class="brand-section">
+      <img src="silk-icon.svg" alt="SILK" class="brand-logo-img">
+      <div class="brand-text">
+        <h1>SILK</h1>
+      </div>
+    </div>
+
+    <nav class="nav-group">
+      <div class="nav-label">Core Workstation</div>
+      <div class="nav-item active" onclick="switchTab('downloader')">
+        <span class="nav-icon">⚡</span>
+        <span>Downloader</span>
+      </div>
+      <div class="nav-item" onclick="switchTab('downloads')">
+        <span class="nav-icon">📥</span>
+        <span>Transfers</span>
+        <span class="nav-badge-count" id="active-count-badge">0</span>
+      </div>
+      <div class="nav-item" onclick="switchTab('library')">
+        <span class="nav-icon">📂</span>
+        <span>Library</span>
+      </div>
+
+      <div class="nav-label" style="margin-top: 12px;">Creative Tools</div>
+      <div class="nav-item" onclick="switchTab('converter')">
+        <span class="nav-icon">🎵</span>
+        <span>Media Converter</span>
+      </div>
+      <div class="nav-item" onclick="switchTab('sniffer')">
+        <span class="nav-icon">🌐</span>
+        <span>Web Stream Sniffer</span>
+      </div>
+      <div class="nav-item" onclick="switchTab('vault')">
+        <span class="nav-icon">🔐</span>
+        <span>Encrypted Vault</span>
+      </div>
+      <div class="nav-item" onclick="switchTab('settings')">
+        <span class="nav-icon">⚙️</span>
+        <span>Settings</span>
+      </div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="storage-card">
+        <div class="storage-header">
+          <span style="color:var(--text-dim);">Storage Used</span>
+          <span style="color:var(--text-main);">14.2 GB / 512 GB</span>
+        </div>
+        <div class="storage-bar-track">
+          <div class="storage-bar-fill"></div>
+        </div>
+      </div>
+      <button class="btn-166 btn-subtle" style="width:100%;" onclick="openDownloadsFolder()">
+        <span class="btn-skew-content">📂 Open in Explorer</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ================= MAIN VIEWPORT ================= -->
+  <main class="main-viewport">
+    
+    <!-- Top Action Bar (Clean Minimalist: Removed green pill, speed button & VIP button as requested) -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <h2 class="page-title" id="page-title">Media Downloader</h2>
+      </div>
+    </header>
+
+    <!-- Scrollable Canvas -->
+    <div class="content-canvas">
+
+      <!-- ================= TAB 1: DOWNLOADER ================= -->
+      <section class="tab-view active" id="view-downloader">
+        
+        <!-- Hero Input Panel -->
+        <div class="hero-input-panel">
+          <div class="input-row-desktop">
+            <div class="desktop-url-input-wrap">
+              <span class="url-icon-tag">🔗</span>
+              <input type="text" id="desktop-url-input" class="desktop-url-input" placeholder="Paste video or playlist link from YouTube (up to 4K/8K), TikTok, Instagram, Facebook, X, Reddit, Vimeo..." value="" onkeydown="if(event.key==='Enter') analyzeUrl()">
+              <button class="btn-166 btn-subtle btn-inline-paste" onclick="pasteClipboard()">
+                <span class="btn-skew-content">📋 Paste</span>
+              </button>
+            </div>
+            <button class="btn-112" id="btn-analyze" onclick="analyzeUrl()">
+              <span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span>
+              <span class="btn-text">⚡ Analyze Link</span>
+            </button>
+          </div>
+
+          <!-- Platform Support Ticker -->
+          <div class="platform-ticker">
+            <span class="ticker-label">Supported:</span>
+            <div class="platform-pill" onclick="quickFill('tiktok')"><span style="color:#00f2fe;">●</span> TikTok</div>
+            <div class="platform-pill" onclick="quickFill('instagram')"><span style="color:#e1306c;">●</span> Instagram</div>
+            <div class="platform-pill" onclick="quickFill('facebook')"><span style="color:#1877f2;">●</span> Facebook</div>
+            <div class="platform-pill" onclick="quickFill('twitter')"><span style="color:#fff;">●</span> X / Twitter</div>
+            <div class="platform-pill" onclick="quickFill('pinterest')"><span style="color:#e60023;">●</span> Pinterest</div>
+            <div class="platform-pill" onclick="quickFill('reddit')"><span style="color:#ff4500;">●</span> Reddit</div>
+            <div class="platform-pill" onclick="quickFill('youtube')"><span style="color:#ff0000;">●</span> YouTube</div>
+            <div class="platform-pill" onclick="quickFill('vimeo')"><span style="color:#1ab7ea;">●</span> Vimeo</div>
+            <label style="margin-left:auto; display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; background:var(--bg-card); border:1px solid var(--border-subtle); padding:5px 12px; border-radius:20px;">
+              <input type="checkbox" id="toggle-auto-paste" class="playlist-check" onchange="onAutoPasteToggle(this.checked)">
+              <span>📋 Auto-Paste</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Media Inspector Card (Split View) -->
+        <div class="media-inspector-card" id="media-inspector">
+          
+          <!-- Left: Preview & Meta -->
+          <div class="inspector-left">
+            <div class="media-preview-container">
+              <img id="inspector-thumb" class="media-preview-img" src="https://picsum.photos/600/340?random=1" alt="Thumbnail">
+              <span class="media-source-chip" id="inspector-platform">TikTok HD</span>
+              <span class="media-duration-chip" id="inspector-duration">00:48</span>
+            </div>
+            <h3 class="media-title-text" id="inspector-title">Trending Dance Video & Original Audio Sound</h3>
+            <div class="media-author-text" id="inspector-author" style="margin-bottom:14px;">@creator • 2.4M Views • 48.2k Likes</div>
+
+            <!-- Download Options (Clip, Subtitles, Thumbnail, Vault) -->
+            <div style="background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:10px;">
+              <div style="font-size:11px; font-weight:800; color:var(--text-dim); letter-spacing:0.6px; text-transform:uppercase;">Download Options</div>
+              <div style="display:flex; flex-wrap:wrap; gap:10px; font-size:12px; color:var(--text-muted);">
+                <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                  <input type="checkbox" id="opt-embed-subs" class="playlist-check">
+                  <span>Embed Subtitles</span>
+                </label>
+                <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                  <input type="checkbox" id="opt-embed-thumb" class="playlist-check" checked>
+                  <span>Cover Art & Tags</span>
+                </label>
+                <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                  <input type="checkbox" id="opt-save-vault" class="playlist-check">
+                  <span>🔐 Save to Vault</span>
+                </label>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size:11.5px; color:var(--text-dim); font-weight:700; white-space:nowrap;">✂ Clip Range:</span>
+                <input type="text" id="opt-clip-start" placeholder="00:00" style="width:76px; height:30px; background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:6px; color:#fff; padding:0 8px; font-size:12px; outline:none;">
+                <span style="color:var(--text-dim); font-size:12px;">to</span>
+                <input type="text" id="opt-clip-end" placeholder="End" style="width:76px; height:30px; background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:6px; color:#fff; padding:0 8px; font-size:12px; outline:none;">
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Format Matrix -->
+          <div class="inspector-right">
+            <div class="format-switcher-tabs" style="align-items:center;">
+              <button class="fmt-tab-btn active" id="tab-fmt-video" onclick="switchFormatTab('video')">
+                🎥 Video Streams
+              </button>
+              <button class="fmt-tab-btn" id="tab-fmt-audio" onclick="switchFormatTab('audio')">
+                🎵 Extracted Audio
+              </button>
+              <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+                <button class="btn-166 btn-subtle" id="btn-back-playlist" style="display:none; padding:6px 14px; font-size:11.5px;" onclick="backToPlaylist()">
+                  <span class="btn-skew-content">⬅ Back to Playlist</span>
+                </button>
+                <button class="btn-166 btn-subtle" id="btn-load-playlist" style="display:none; padding:6px 14px; font-size:11.5px;" onclick="loadPlaylistFromInput()">
+                  <span class="btn-skew-content">📑 Load Playlist</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="formats-scroll-wrap">
+              <!-- Video Table -->
+              <table class="formats-table" id="table-formats-video">
+                <thead>
+                  <tr>
+                    <th>Resolution</th>
+                    <th>Codec / Container</th>
+                    <th>Bitrate</th>
+                    <th>Est. Size</th>
+                    <th style="text-align:right;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-formats-video">
+                  <tr>
+                    <td colspan="5" style="text-align:center; padding:24px; color:var(--text-dim);">
+                      Analyze a video URL above to inspect all available resolutions.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <!-- Audio Table -->
+              <table class="formats-table" id="table-formats-audio" style="display:none;">
+                <thead>
+                  <tr>
+                    <th>Quality</th>
+                    <th>Format</th>
+                    <th>Bitrate</th>
+                    <th>Est. Size</th>
+                    <th style="text-align:right;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-formats-audio">
+                  <tr>
+                    <td colspan="5" style="text-align:center; padding:24px; color:var(--text-dim);">
+                      Analyze a link above to view extracted audio tracks.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+          </div>
+
+        </div>
+
+        <!-- Playlist Inspector Card -->
+        <div class="playlist-inspector-card" id="playlist-inspector">
+          <div class="playlist-header-bar">
+            <div>
+              <div style="display:flex; align-items:center; gap:10px; margin-bottom:4px;">
+                <span class="quality-badge" style="background:rgba(244,63,94,0.16); color:#FDA4AF;">YOUTUBE PLAYLIST</span>
+                <span id="playlist-count-badge" style="font-size:12px; color:var(--accent-cyan); font-weight:700;">0 Videos</span>
+              </div>
+              <h3 id="playlist-title-text" style="font-size:16px; font-weight:800;">Playlist Title</h3>
+              <div id="playlist-uploader-text" style="font-size:12px; color:var(--text-muted);">Uploader</div>
+            </div>
+            <div class="playlist-controls-bar">
+              <label style="display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; margin-right:6px;">
+                <input type="checkbox" id="playlist-select-all" class="playlist-check" checked onchange="toggleAllPlaylistItems(this.checked)">
+                Select All
+              </label>
+              <select id="playlist-quality-select" class="silk-select">
+                <option value="best_max">Max Resolution (Up to 4K / 8K MKV/MP4)</option>
+                <option value="2160">Up to 4K Ultra HD (2160p)</option>
+                <option value="1440">Up to 2K QHD (1440p)</option>
+                <option value="1080" selected>1080p Full HD (MP4)</option>
+                <option value="720">720p HD (MP4)</option>
+                <option value="480">480p SD (MP4)</option>
+                <option value="audio_mp3">Audio Only (320k MP3)</option>
+                <option value="audio_m4a">Audio Only (M4A / AAC)</option>
+              </select>
+              <button class="btn-84" id="btn-download-playlist" onclick="downloadSelectedPlaylist()">
+                <span>⬇ Download Selected</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="playlist-scroll-wrap">
+            <table class="transfers-table">
+              <thead>
+                <tr>
+                  <th style="width:42px;"></th>
+                  <th style="width:44px;">#</th>
+                  <th>Video</th>
+                  <th style="width:90px;">Duration</th>
+                  <th style="width:140px; text-align:right;">Quick Action</th>
+                </tr>
+              </thead>
+              <tbody id="playlist-entries-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Live Queue / Active Transfers -->
+        <div class="section-header-row">
+          <div class="section-title-desktop">Active Workstation Transfers</div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <div id="active-transfers-status" style="font-size:12px; color:var(--text-muted);">0 Items Processing</div>
+            <button id="btn-clear-transfers" class="btn-166 btn-subtle" style="display:none; padding:5px 12px; font-size:11px;" onclick="clearAllTransfers()">
+              <span class="btn-skew-content">🗑 Clear All</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="transfers-table-wrap">
+          <table class="transfers-table transfers-table-fixed" id="active-transfers-table">
+            <colgroup>
+              <col style="width: auto;">
+              <col style="width: 150px;">
+              <col style="width: 215px;">
+              <col style="width: 120px;">
+              <col style="width: 85px;">
+              <col style="width: 112px;">
+            </colgroup>
+            <thead>
+              <tr>
+                <th>File / Task</th>
+                <th>Format</th>
+                <th>Progress</th>
+                <th>Speed</th>
+                <th>ETA</th>
+                <th style="text-align:right;">Controls</th>
+              </tr>
+            </thead>
+            <tbody id="active-transfers-tbody">
+              <tr>
+                <td colspan="6" style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13px;">
+                  No active transfers right now. Paste a video or audio link above to start downloading.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+      </section>
+
+      <!-- ================= TAB 2: TRANSFERS / DOWNLOADS ================= -->
+      <section class="tab-view" id="view-downloads">
+        <div class="section-header-row">
+          <div class="section-title-desktop">All Download Tasks</div>
+          <div style="display:flex; gap:10px; align-items:center;">
+            <button class="btn-166 btn-subtle" onclick="clearAllTransfers()"><span class="btn-skew-content">🗑 Clear List</span></button>
+            <button class="btn-166 btn-subtle" onclick="openDownloadsFolder()"><span class="btn-skew-content">📂 Open Downloads Folder</span></button>
+          </div>
+        </div>
+        <div class="transfers-table-wrap">
+          <table class="transfers-table transfers-table-fixed" id="all-downloads-table">
+            <colgroup>
+              <col style="width: auto;">
+              <col style="width: 185px;">
+              <col style="width: 105px;">
+              <col style="width: 165px;">
+              <col style="width: 115px;">
+              <col style="width: 100px;">
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Media Item</th>
+                <th>Type</th>
+                <th>Size</th>
+                <th>Status</th>
+                <th>Added / Completed</th>
+                <th style="text-align:right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="all-downloads-tbody">
+              <tr>
+                <td colspan="6" style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13px;">
+                  No download tasks yet. Downloaded files will appear here.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================= TAB 3: LIBRARY ================= -->
+      <section class="tab-view" id="view-library">
+        <div class="section-header-row">
+          <div class="section-title-desktop">Media Library</div>
+          <button class="btn-166 btn-subtle" onclick="openDownloadsFolder()"><span class="btn-skew-content">📂 Open Downloads Folder</span></button>
+        </div>
+        <div id="library-grid" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap:18px;">
+          <div style="grid-column:1/-1; background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:14px; padding:42px 20px; text-align:center; color:var(--text-dim); font-size:13px;">
+            Your saved downloads from this device will appear here.
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 4: CONVERTER ================= -->
+      <section class="tab-view" id="view-converter">
+        <div class="section-header-row">
+          <div class="section-title-desktop">Lossless Media & Audio Converter</div>
+          <button class="btn-166 btn-subtle" onclick="openDownloadsFolder()"><span class="btn-skew-content">📂 Open Output Folder</span></button>
+        </div>
+        <div style="background:var(--bg-surface); border:2px dashed var(--border-subtle); border-radius:18px; padding:40px 24px; text-align:center;">
+          <div style="font-size:44px; margin-bottom:12px;">🎛️</div>
+          <h3 id="converter-title" style="font-size:18px; font-weight:700; margin-bottom:8px;">Select a Video or Audio File to Convert</h3>
+          <p id="converter-subtitle" style="font-size:13px; color:var(--text-muted); max-width:520px; margin:0 auto 22px;">
+            Powered by bundled FFmpeg: extract MP3 (320k/192k), M4A/AAC, Lossless FLAC, WAV, or remux cleanly to MP4.
+          </p>
+
+          <div style="display:flex; justify-content:center; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:20px;">
+            <button class="btn-166" onclick="pickConverterFile()">
+              <span class="btn-skew-content">📁 Choose Media File</span>
+            </button>
+            <select id="converter-format-select" class="silk-select">
+              <option value="mp3_320">MP3 — 320 kbps Studio</option>
+              <option value="mp3_192">MP3 — 192 kbps Standard</option>
+              <option value="m4a_256">M4A / AAC — 256 kbps</option>
+              <option value="flac">FLAC — Lossless Studio</option>
+              <option value="wav">WAV — Uncompressed PCM</option>
+              <option value="mp4">MP4 — Lossless Video Remux</option>
+            </select>
+            <button class="btn-84" id="btn-start-convert" onclick="startMediaConversion()" style="display:none;">
+              <span>⚡ Convert Now</span>
+            </button>
+          </div>
+
+          <div id="converter-progress-box" style="display:none; max-width:480px; margin:0 auto; background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:12px; padding:16px; text-align:left;">
+            <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700; margin-bottom:8px;">
+              <span id="converter-prog-label" style="color:var(--accent-cyan);">Converting...</span>
+              <span id="converter-prog-pct">0%</span>
+            </div>
+            <div class="progress-bar-track" style="height:8px;">
+              <div class="progress-bar-fill" id="converter-prog-bar" style="width:0%;"></div>
+            </div>
+            <div id="converter-result-actions" style="display:none; margin-top:12px; gap:8px;">
+              <button class="btn-166 btn-subtle" onclick="openSavedFile(lastConvertedFilename, false)"><span class="btn-skew-content">▶ Play Output</span></button>
+              <button class="btn-166 btn-subtle" onclick="openSavedFile(lastConvertedFilename, true)"><span class="btn-skew-content">📂 Show in Explorer</span></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 5: WEB STREAM SNIFFER ================= -->
+      <section class="tab-view" id="view-sniffer">
+        <div class="section-header-row">
+          <div class="section-title-desktop">Live Web Stream Sniffer</div>
+          <button class="btn-166 btn-subtle" onclick="clearSniffedStreams()"><span class="btn-skew-content">🗑 Clear List</span></button>
+        </div>
+        <div style="background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:14px; padding:20px;">
+          <div style="display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap;">
+            <div class="desktop-url-input-wrap">
+              <span class="url-icon-tag">🔗</span>
+              <input type="text" id="sniffer-url-input" class="desktop-url-input" style="height:42px;" placeholder="Enter webpage URL to scan or open interactive browser sniffer..." onkeydown="if(event.key==='Enter') scanStreams()">
+            </div>
+            <button class="btn-166" style="height:42px; padding:0 18px;" onclick="scanStreams()">
+              <span class="btn-skew-content">🔍 Scan Page</span>
+            </button>
+            <button class="btn-112" style="height:42px; padding:0 18px;" onclick="openSnifferBrowser()">
+              <span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span>
+              <span class="btn-text">🌐 Live Browser</span>
+            </button>
+          </div>
+          <div id="sniffer-results" style="display:flex; flex-direction:column; gap:10px;">
+            <div style="padding:28px 16px; text-align:center; color:var(--text-dim); font-size:13px; border:1px dashed var(--border-subtle); border-radius:10px;">
+              Enter a URL and click <strong>Scan Page</strong> for direct stream detection, or launch <strong>Live Browser</strong> to intercept HLS (.m3u8) / DASH / MP4 streams while browsing.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 6: ENCRYPTED VAULT ================= -->
+      <section class="tab-view" id="view-vault">
+        <div class="section-header-row">
+          <div>
+            <div class="section-title-desktop">Encrypted Desktop Locker</div>
+            <div class="vault-header-sub">Military-grade local encryption — only you hold the key.</div>
+          </div>
+          <span class="vault-status-badge" id="vault-status-badge"><span class="vault-status-dot" id="vault-status-dot"></span> <span id="vault-status-text">Vault Locked</span></span>
+        </div>
+
+        <div class="vault-layout" id="vault-locked-view">
+          <div class="vault-hero">
+            <div class="vault-hero-glow"></div>
+            <div class="vault-shield">
+              <div class="vault-ring vault-ring-1"></div>
+              <div class="vault-ring vault-ring-2"></div>
+              <div class="vault-lock">🔒</div>
+            </div>
+            <h2 class="vault-title">ChaCha20-Poly1305 Vault</h2>
+            <p class="vault-subtitle">
+              Your private media stays private. Authenticated 256-bit AEAD encryption,
+              stored locally and hidden from Windows search and gallery indexing.
+            </p>
+            <div class="vault-feature-row">
+              <span class="vault-feature">🛡 AEAD 256-bit</span>
+              <span class="vault-feature">💻 Local only</span>
+              <span class="vault-feature">👁 Hidden</span>
+            </div>
+          </div>
+
+          <div class="vault-panel">
+            <div class="vault-panel-head">
+              <div class="vault-panel-icon">🔑</div>
+              <div>
+                <div class="vault-panel-title">Unlock Private Vault</div>
+                <div class="vault-panel-sub">Enter your 6-digit master PIN</div>
+              </div>
+            </div>
+            <div class="vault-pin-wrap">
+              <input type="password" maxlength="6" inputmode="numeric" id="vault-pin" class="vault-pin-input" placeholder="••••••" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)" onkeydown="if(event.key==='Enter') unlockVault()">
+              <span class="vault-pin-icon">🔐</span>
+            </div>
+            <div id="vault-error-msg" style="min-height:18px; font-size:12px; color:#f43f5e; text-align:center; margin-bottom:8px; font-weight:600;"></div>
+            <button class="btn-112 vault-unlock-btn" style="--border_color: #10b981;" onclick="unlockVault()">
+              <span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span>
+              <span class="btn-text">🔓 Unlock Vault</span>
+            </button>
+            <div class="vault-hint">First unlock sets your 6-digit master PIN on this device.</div>
+
+            <div class="vault-divider"><span>SECURITY ENGINE</span></div>
+            <div class="vault-engine-row">
+              <div class="vault-engine-item"><span class="vault-engine-dot"></span> AEAD Cipher</div>
+              <div class="vault-engine-item"><span class="vault-engine-dot"></span> Key Derivation</div>
+              <div class="vault-engine-item"><span class="vault-engine-dot"></span> Secure Storage</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Unlocked Vault Workspace Window -->
+        <div id="vault-unlocked-view" style="display:none;">
+          <div style="background:var(--bg-surface); border:1px solid rgba(16,185,129,0.3); border-radius:16px; padding:22px; margin-bottom:18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
+              <div style="display:flex; align-items:center; gap:12px;">
+                <div style="width:42px; height:42px; border-radius:12px; background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.35); display:flex; align-items:center; justify-content:center; font-size:20px;">🔓</div>
+                <div>
+                  <div style="font-size:16px; font-weight:800; color:#f8fafc;">Private Vault Unlocked</div>
+                  <div style="font-size:12px; color:var(--text-muted);">ChaCha20-Poly1305 AEAD session active in memory</div>
+                </div>
+              </div>
+              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:var(--text-muted); cursor:pointer;">
+                  <input type="checkbox" id="vault-delete-orig" class="playlist-check">
+                  <span>Shred original</span>
+                </label>
+                <button class="btn-84" onclick="addLocalFileToVault()"><span>🔐 Add File to Vault</span></button>
+                <button class="btn-166 btn-subtle" onclick="openVaultFolder()"><span class="btn-skew-content">📂 Open Vault Folder</span></button>
+                <button class="btn-166" style="--bg_166:#e11d48;" onclick="lockVault()"><span class="btn-skew-content">🔒 Lock Vault</span></button>
+              </div>
+            </div>
+            <div class="transfers-table-wrap">
+              <table class="transfers-table">
+                <thead>
+                  <tr>
+                    <th>Protected File</th>
+                    <th>Type</th>
+                    <th>Size</th>
+                    <th>Encrypted At</th>
+                    <th style="text-align:right;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="vault-entries-tbody">
+                  <tr>
+                    <td colspan="5" style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13px;">
+                      Your encrypted vault is unlocked and empty. Protected media added to the vault will appear here.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="vault-stats">
+          <div class="vault-stat">
+            <div class="vault-stat-icon">📁</div>
+            <div><div class="vault-stat-value" id="vault-stat-count">0</div><div class="vault-stat-label">Protected files</div></div>
+          </div>
+          <div class="vault-stat">
+            <div class="vault-stat-icon">🔐</div>
+            <div><div class="vault-stat-value" id="vault-stat-size">0 B</div><div class="vault-stat-label">Encrypted size</div></div>
+          </div>
+          <div class="vault-stat">
+            <div class="vault-stat-icon">⏱</div>
+            <div><div class="vault-stat-value" id="vault-stat-unlocked">Never</div><div class="vault-stat-label">Last unlocked</div></div>
+          </div>
+          <div class="vault-stat">
+            <div class="vault-stat-icon">⚡</div>
+            <div><div class="vault-stat-value" id="vault-stat-engine">Locked</div><div class="vault-stat-label">Engine status</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 7: SETTINGS ================= -->
+      <section class="tab-view" id="view-settings">
+        <div class="section-header-row">
+          <div class="section-title-desktop">Workstation Settings</div>
+        </div>
+        <div style="background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:16px; padding:24px; display:flex; flex-direction:column; gap:20px; max-width:780px;">
+          <div>
+            <div style="font-size:13px; font-weight:700; margin-bottom:6px;">Download Destination Folder</div>
+            <div style="display:flex; gap:10px;">
+              <input type="text" id="setting-download-dir" class="desktop-url-input" style="height:42px; padding:0 14px; background:var(--bg-input); border:1px solid var(--border-subtle); border-radius:10px;">
+              <button class="btn-166 btn-subtle" onclick="browseDownloadFolder()"><span class="btn-skew-content">📂 Browse</span></button>
+            </div>
+          </div>
+
+          <div>
+            <div style="font-size:13px; font-weight:700; margin-bottom:6px;">Filename Naming Convention</div>
+            <select id="setting-naming-preset" class="silk-select" style="width:100%; height:42px;">
+              <option value="title_quality">Video Title + Quality Tag (e.g. Title_2160p.mkv)</option>
+              <option value="title_only">Clean Video Title Only (e.g. Title.mkv)</option>
+              <option value="silk_timestamp">SILK Prefix + Timestamp (e.g. SILK_179570000_1080p.mp4)</option>
+            </select>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div style="font-size:13px; font-weight:700;">Defaults & Automation</div>
+            <label style="display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--text-muted); cursor:pointer;">
+              <input type="checkbox" id="setting-auto-paste" class="playlist-check">
+              <span>Auto-Paste & Analyze copied media links when Silk Save is focused</span>
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--text-muted); cursor:pointer;">
+              <input type="checkbox" id="setting-embed-subs" class="playlist-check">
+              <span>Embed English subtitles into videos by default (.mp4 / .mkv)</span>
+            </label>
+            <label style="display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--text-muted); cursor:pointer;">
+              <input type="checkbox" id="setting-embed-thumb" class="playlist-check">
+              <span>Embed video thumbnail & metadata cover art by default</span>
+            </label>
+          </div>
+
+          <div style="padding-top:8px;">
+            <button class="btn-84" onclick="saveAppSettings()"><span>💾 Save Settings</span></button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- VIP Upgrade Modal -->
+  <div class="modal-backdrop" id="vip-modal">
+    <div class="modal-dialog">
+      <div style="font-size:44px; margin-bottom:12px;">👑</div>
+      <h2 style="font-size:20px; font-weight:800; color:#FBBF24; margin-bottom:8px;">SILK Pro</h2>
+      <p style="font-size:13px; color:var(--text-muted); margin-bottom:20px; line-height:1.6;">
+        • Unlimited Batch URL Processing<br>
+        • Full 4K 60fps & 8K Downloader<br>
+        • Studio Lossless FLAC & 320k Audio Demuxer<br>
+        • Zero Ads, Multi-threaded Turbo Engine
+      </p>
+      <button class="btn-112" style="width:100%; justify-content:center; --border_color:#F59E0B;" onclick="closeVipModal()">
+        <span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span>
+        <span class="btn-text">Upgrade Lifetime License ($4.99)</span>
+      </button>
+      <button class="btn-166 btn-subtle" style="width:100%; justify-content:center; margin-top:8px;" onclick="closeVipModal()"><span class="btn-skew-content">Dismiss</span></button>
+    </div>
+  </div>
+
+  <script>
+    // Tauri IPC binding
+    const { invoke } = window.__TAURI__ ? window.__TAURI__.core : { invoke: async () => null };
+    const tauriListen = window.__TAURI__ && window.__TAURI__.event
+      ? window.__TAURI__.event.listen
+      : null;
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatDuration(secs) {
+      if (secs === null || secs === undefined || isNaN(secs)) return '--:--';
+      const s = Math.max(0, Math.floor(Number(secs)));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const rem = s % 60;
+      const pad = n => String(n).padStart(2, '0');
+      return h > 0 ? `${h}:${pad(m)}:${pad(rem)}` : `${pad(m)}:${pad(rem)}`;
+    }
+
+    function formatBitrate(kbps) {
+      if (!kbps) return '--';
+      if (kbps >= 1000) return (kbps / 1000).toFixed(1) + ' Mbps';
+      return kbps + ' kbps';
+    }
+
+    function sanitizeFilenameJS(name) {
+      return String(name || 'SILK_Media')
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80) || 'SILK_Media';
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-view').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+
+      const targetView = document.getElementById('view-' + tabId);
+      if (targetView) targetView.classList.add('active');
+
+      const titles = {
+        downloader: "Media Downloader Workstation",
+        downloads: "Active Transfers & Tasks",
+        library: "Saved Media Library",
+        converter: "Lossless Media & Audio Converter",
+        sniffer: "Live Stream Sniffer",
+        vault: "Secure ChaCha20 Vault",
+        settings: "Workstation Settings"
+      };
+      document.getElementById('page-title').innerText = titles[tabId] || "SILK";
+
+      if (typeof event !== 'undefined' && event && event.currentTarget) {
+        const nav = event.currentTarget;
+        if (nav.classList && nav.classList.contains('nav-item')) {
+          nav.classList.add('active');
+        }
+      }
+      if (tabId === 'library') {
+        refreshLibrary();
+      } else if (tabId === 'settings') {
+        loadAppSettings();
+      }
+    }
+
+    // Dynamic transfer queue & analyzed media state
+    let transferQueue = [];
+    let currentMediaInfo = null;
+    let currentAnalyzedUrl = '';
+    let currentPlaylistInfo = null;
+
+    function createTaskId() {
+      return 'silk_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    }
+
+    // Subscribe to real-time backend yt-dlp / DownloadEngine progress events
+    if (tauriListen) {
+      tauriListen('download-progress', (ev) => {
+        const p = ev.payload;
+        if (!p || !p.task_id) return;
+        const task = transferQueue.find(t => t.taskId === p.task_id);
+        if (!task) return;
+
+        task.status = p.status;
+        if (typeof p.progress === 'number') {
+          task.progress = Math.round(p.progress);
+        }
+        if (p.downloaded_str) task.downloaded = p.downloaded_str;
+        if (p.total_str) task.size = p.total_str;
+        if (p.file_size) task.size = formatBytes(p.file_size);
+        if (p.speed) task.speed = p.speed;
+        if (p.eta) task.eta = p.eta;
+        if (p.filename) task.filename = p.filename;
+        if (p.error) task.error = p.error;
+
+        if (p.status === 'complete') {
+          task.progress = 100;
+          showToast(`Saved: ${task.filename}`);
+          refreshLibrary();
+        } else if (p.status === 'failed') {
+          showToast(`Download failed: ${p.error || task.filename}`, true);
+        }
+        renderTransfers();
+      });
+    }
+
+    function renderTransfers() {
+      const activeTbody = document.getElementById('active-transfers-tbody');
+      const allTbody = document.getElementById('all-downloads-tbody');
+      const badge = document.getElementById('active-count-badge');
+      const statusText = document.getElementById('active-transfers-status');
+      const clearBtn = document.getElementById('btn-clear-transfers');
+
+      const activeStates = ['queued', 'downloading', 'muxing'];
+      const processingCount = transferQueue.filter(t => activeStates.includes(t.status)).length;
+      if (badge) badge.innerText = transferQueue.length;
+      if (statusText) {
+        statusText.innerText = transferQueue.length === 0
+          ? '0 Items Processing'
+          : `${processingCount} Processing • ${transferQueue.length} Total`;
+      }
+      if (clearBtn) {
+        clearBtn.style.display = transferQueue.length > 0 ? 'inline-flex' : 'none';
+      }
+
+      if (transferQueue.length === 0) {
+        activeTbody.innerHTML = `
+          <tr>
+            <td colspan="6" style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13px;">
+              No active transfers right now. Paste a video or audio link above to start downloading.
+            </td>
+          </tr>`;
+        allTbody.innerHTML = `
+          <tr>
+            <td colspan="6" style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13px;">
+              No download tasks yet. Downloaded files will appear here.
+            </td>
+          </tr>`;
+        return;
+      }
+
+      activeTbody.innerHTML = transferQueue.map(t => {
+        const isAudio = t.isAudio;
+        const isDone = t.status === 'complete';
+        const isFailed = t.status === 'failed' || t.status === 'cancelled';
+        const isMuxing = t.status === 'muxing';
+        const isQueued = t.status === 'queued';
+
+        let fillStyle = `width: ${t.progress}%;`;
+        let progressText = `<div style="font-size:11px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums;">${t.progress}% • ${escapeHtml(t.downloaded || '0 B')} / ${escapeHtml(t.size || '...')}</div>`;
+        let speedCell = `<td class="speed-value" style="color:var(--accent-cyan); font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums;">${escapeHtml(t.speed || '...')}</td>`;
+
+        if (isDone) {
+          fillStyle = 'width: 100%; background: var(--accent-green);';
+          progressText = `<div style="font-size:11px; color:var(--accent-green); font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums;">Complete • ${escapeHtml(t.size)}</div>`;
+          speedCell = `<td style="color:var(--accent-green); font-weight:600; white-space:nowrap;">Saved</td>`;
+        } else if (isFailed) {
+          fillStyle = 'width: 100%; background: var(--accent-rose); opacity:0.65;';
+          progressText = `<div style="font-size:11px; color:var(--accent-rose); font-weight:700; white-space:normal; line-height:1.3;" title="${escapeHtml(t.error || '')}">${t.status === 'cancelled' ? 'Cancelled' : 'Failed'}${t.error ? ': ' + escapeHtml(t.error.slice(0, 140)) : ''}</div>`;
+          speedCell = `<td style="color:var(--accent-rose); white-space:nowrap;">--</td>`;
+        } else if (isMuxing) {
+          fillStyle = 'width: 99%; background: var(--accent-gold);';
+          progressText = `<div style="font-size:11px; color:var(--accent-gold); font-weight:700; white-space:nowrap;">Muxing video & audio...</div>`;
+          speedCell = `<td style="color:var(--accent-gold); font-weight:700; white-space:nowrap;">FFmpeg</td>`;
+        } else if (isQueued) {
+          fillStyle = 'width: 0%;';
+          progressText = `<div style="font-size:11px; color:var(--text-dim); white-space:nowrap;">Queued...</div>`;
+          speedCell = `<td style="color:var(--text-dim); white-space:nowrap;">Waiting</td>`;
+        }
+
+        const safeFileArg = escapeHtml(t.filename).replace(/'/g, "\\'");
+
+        return `
+          <tr>
+            <td>
+              <div class="file-name-cell">
+                <div class="file-type-icon" style="color:${isAudio ? 'var(--accent-green)' : 'var(--primary)'};">${isAudio ? '🎵' : '🎬'}</div>
+                <div style="min-width:0; flex:1;">
+                  <div class="col-ellipsis" style="font-weight:700;" title="${escapeHtml(t.filename)}">${escapeHtml(t.filename)}</div>
+                  <div class="col-ellipsis" style="font-size:11px; color:var(--text-muted); font-variant-numeric:tabular-nums;">${escapeHtml(t.platform)} • ${escapeHtml(t.size)}</div>
+                </div>
+              </div>
+            </td>
+            <td style="white-space:nowrap; overflow:hidden;"><span class="quality-badge"${isAudio ? ' style="background:rgba(16,185,129,0.15); color:var(--accent-green);"' : ''}>${escapeHtml(t.formatLabel)}</span></td>
+            <td>
+              <div class="progress-bar-container" style="width:100%;">
+                <div class="progress-bar-track">
+                  <div class="progress-bar-fill" style="${fillStyle}"></div>
+                </div>
+                ${progressText}
+              </div>
+            </td>
+            ${speedCell}
+            <td style="white-space:nowrap; font-variant-numeric:tabular-nums;">${(isDone || isFailed) ? '--' : escapeHtml(t.eta || '--')}</td>
+            <td style="text-align:right;">
+              <div class="row-actions" style="justify-content: flex-end;">
+                ${isDone
+                  ? `<button class="btn-icon-action" title="Play File" onclick="openSavedFile('${safeFileArg}', false)">▶</button>
+                     <button class="btn-icon-action" title="Show in Explorer" onclick="openSavedFile('${safeFileArg}', true)">📂</button>
+                     ${!t.filename.startsWith('🔐') ? `<button class="btn-icon-action" title="Move to Encrypted Vault" onclick="encryptTransferToVault('${safeFileArg}')">🔐</button>` : ''}`
+                  : ''
+                }
+                <button class="btn-icon-action" title="${activeStates.includes(t.status) ? 'Cancel & Remove' : 'Remove'}" onclick="removeTransfer('${escapeHtml(t.taskId)}')">✕</button>
+              </div>
+            </td>
+          </tr>`;
+      }).join('');
+
+      allTbody.innerHTML = transferQueue.map(t => {
+        const isAudio = t.isAudio;
+        let statusHtml = `<span style="color:var(--accent-cyan); font-weight:700;">● Downloading (${t.progress}%)</span>`;
+        if (t.status === 'complete') statusHtml = `<span style="color:var(--accent-green); font-weight:700;">● Finished</span>`;
+        else if (t.status === 'muxing') statusHtml = `<span style="color:var(--accent-gold); font-weight:700;">● Muxing FFmpeg</span>`;
+        else if (t.status === 'queued') statusHtml = `<span style="color:var(--text-muted); font-weight:700;">● Queued</span>`;
+        else if (t.status === 'failed' || t.status === 'cancelled') statusHtml = `<span style="color:var(--accent-rose); font-weight:700;">● ${t.status === 'cancelled' ? 'Cancelled' : 'Failed'}</span>`;
+
+        const safeFileArg = escapeHtml(t.filename).replace(/'/g, "\\'");
+
+        return `
+          <tr>
+            <td>
+              <div class="file-name-cell">
+                <div class="file-type-icon">${isAudio ? '🎵' : '🎬'}</div>
+                <div class="col-ellipsis" style="font-weight:700; min-width:0; flex:1;" title="${escapeHtml(t.filename)}">${escapeHtml(t.filename)}</div>
+              </div>
+            </td>
+            <td style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${isAudio ? 'Audio' : 'Video'} (${escapeHtml(t.formatLabel)})</td>
+            <td style="white-space:nowrap; font-variant-numeric:tabular-nums;">${escapeHtml(t.size)}</td>
+            <td style="white-space:nowrap;">${statusHtml}</td>
+            <td style="white-space:nowrap; font-variant-numeric:tabular-nums;">${escapeHtml(t.timestamp)}</td>
+            <td style="text-align:right;">
+              <div class="row-actions" style="justify-content:flex-end;">
+                <button class="btn-icon-action" title="Show in Explorer" onclick="openSavedFile('${safeFileArg}', true)">📂</button>
+                <button class="btn-icon-action" title="Remove" onclick="removeTransfer('${escapeHtml(t.taskId)}')">✕</button>
+              </div>
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    async function removeTransfer(taskId) {
+      const item = transferQueue.find(t => t.taskId === taskId);
+      if (item && ['queued', 'downloading', 'muxing'].includes(item.status) && window.__TAURI__) {
+        try {
+          await invoke('cancel_download', { taskId });
+        } catch (e) {
+          console.warn(e);
+        }
+      }
+      transferQueue = transferQueue.filter(t => t.taskId !== taskId);
+      renderTransfers();
+    }
+
+    async function clearAllTransfers() {
+      for (const item of transferQueue) {
+        if (['queued', 'downloading', 'muxing'].includes(item.status) && window.__TAURI__) {
+          try { await invoke('cancel_download', { taskId: item.taskId }); } catch (_) {}
+        }
+      }
+      transferQueue = [];
+      renderTransfers();
+    }
+
+    async function pasteClipboard() {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text) document.getElementById('desktop-url-input').value = text;
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+
+    function quickFill(platform) {
+      const urls = {
+        tiktok: "https://www.tiktok.com/@creator/video/7391827491",
+        instagram: "https://www.instagram.com/reel/C3x9182aPq/",
+        facebook: "https://www.facebook.com/watch/?v=9281749182",
+        twitter: "https://x.com/tech_insider/status/1782910482",
+        pinterest: "https://www.pinterest.com/pin/182918491829/",
+        reddit: "https://www.reddit.com/r/funny/comments/19b28f/hilarious_clip/",
+        youtube: "https://www.youtube.com/watch?v=ICYTZWCy4I8",
+        vimeo: "https://vimeo.com/891283918"
+      };
+      document.getElementById('desktop-url-input').value = urls[platform] || "";
+      analyzeUrl();
+    }
+
+    function qualityBadgeStyle(height) {
+      if (!height) return '';
+      if (height >= 2160) return 'background:rgba(245,158,11,0.18); color:#FBBF24; border:1px solid rgba(245,158,11,0.35);';
+      if (height >= 1440) return 'background:rgba(6,182,212,0.18); color:#22D3EE; border:1px solid rgba(6,182,212,0.35);';
+      if (height >= 1080) return 'background:rgba(16,185,129,0.15); color:var(--accent-green);';
+      if (height >= 720) return '';
+      return 'background:rgba(255,255,255,0.06); color:var(--text-muted);';
+    }
+
+    function renderFormats(info) {
+      const formats = Array.isArray(info.formats) ? info.formats : [];
+      const videoTbody = document.getElementById('tbody-formats-video');
+      const audioTbody = document.getElementById('tbody-formats-audio');
+
+      const videoRows = formats
+        .map((f, idx) => ({ f, idx }))
+        .filter(({ f }) => f.media_type === 'Video');
+
+      const audioRows = formats
+        .map((f, idx) => ({ f, idx }))
+        .filter(({ f }) => f.media_type === 'Audio');
+
+      if (videoRows.length === 0) {
+        videoTbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:24px; color:var(--text-dim);">No downloadable video streams found.</td></tr>`;
+      } else {
+        videoTbody.innerHTML = videoRows.map(({ f, idx }) => {
+          const extBadge = (f.file_ext || 'mp4').toUpperCase();
+          const codecText = `${escapeHtml(f.codec || 'Video')} • ${escapeHtml(extBadge)}`;
+          const sizeText = f.file_size ? formatBytes(f.file_size) : 'Auto';
+          return `
+            <tr>
+              <td><span class="quality-badge" style="${qualityBadgeStyle(f.height)}">${escapeHtml(f.quality || 'Video')}</span></td>
+              <td>${codecText}</td>
+              <td>${formatBitrate(f.bitrate)}</td>
+              <td>${escapeHtml(sizeText)}</td>
+              <td style="text-align:right;">
+                <button class="btn-84" onclick="startFormatDownload(${idx})">
+                  <span>⬇ Download</span>
+                </button>
+              </td>
+            </tr>`;
+        }).join('');
+      }
+
+      if (audioRows.length === 0) {
+        audioTbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:24px; color:var(--text-dim);">No audio streams extracted.</td></tr>`;
+      } else {
+        audioTbody.innerHTML = audioRows.map(({ f, idx }) => {
+          const extBadge = (f.file_ext || 'mp3').toUpperCase();
+          const sizeText = f.file_size ? formatBytes(f.file_size) : 'Auto';
+          return `
+            <tr>
+              <td><span class="quality-badge" style="background:rgba(245,158,11,0.15); color:var(--accent-gold);">${escapeHtml(f.quality || 'Audio')}</span></td>
+              <td>${escapeHtml(f.codec || extBadge)} (${escapeHtml(extBadge)})</td>
+              <td>${formatBitrate(f.bitrate)}</td>
+              <td>${escapeHtml(sizeText)}</td>
+              <td style="text-align:right;">
+                <button class="btn-84" onclick="startFormatDownload(${idx})">
+                  <span>🎵 Extract ${escapeHtml(extBadge)}</span>
+                </button>
+              </td>
+            </tr>`;
+        }).join('');
+      }
+    }
+
+    function renderPlaylist(playlist) {
+      currentPlaylistInfo = playlist;
+      document.getElementById('media-inspector').style.display = 'none';
+      const panel = document.getElementById('playlist-inspector');
+      panel.style.display = 'flex';
+
+      document.getElementById('playlist-title-text').innerText = playlist.title || 'YouTube Playlist';
+      document.getElementById('playlist-uploader-text').innerText = playlist.uploader ? `By ${playlist.uploader}` : 'Playlist Queue Ready';
+      const entries = Array.isArray(playlist.entries) ? playlist.entries : [];
+      document.getElementById('playlist-count-badge').innerText = `${entries.length} Videos`;
+      document.getElementById('playlist-select-all').checked = true;
+
+      const tbody = document.getElementById('playlist-entries-tbody');
+      tbody.innerHTML = entries.map((item, i) => `
+        <tr>
+          <td>
+            <input type="checkbox" class="playlist-check playlist-item-check" data-index="${i}" checked onchange="updatePlaylistButtonLabel()">
+          </td>
+          <td style="color:var(--text-dim); font-weight:700;">${item.index || (i + 1)}</td>
+          <td>
+            <div class="file-name-cell">
+              ${item.thumbnail ? `<img class="playlist-thumb-mini" src="${escapeHtml(item.thumbnail)}" alt="">` : `<div class="file-type-icon">🎬</div>`}
+              <div style="min-width:0;">
+                <div style="font-weight:700; font-size:13px;">${escapeHtml(item.title)}</div>
+                <div style="font-size:11px; color:var(--text-muted);">${escapeHtml(item.uploader || playlist.uploader || 'YouTube')}</div>
+              </div>
+            </div>
+          </td>
+          <td style="color:var(--text-muted); font-variant-numeric:tabular-nums;">${formatDuration(item.duration)}</td>
+          <td style="text-align:right;">
+            <button class="btn-166 btn-subtle" style="padding:5px 12px; font-size:11px;" onclick="analyzePlaylistEntry('${escapeHtml(item.url).replace(/'/g, "\\'")}')">
+              <span class="btn-skew-content">🔍 Formats</span>
+            </button>
+          </td>
+        </tr>`).join('');
+
+      updatePlaylistButtonLabel();
+    }
+
+    function toggleAllPlaylistItems(checked) {
+      document.querySelectorAll('.playlist-item-check').forEach(cb => { cb.checked = checked; });
+      updatePlaylistButtonLabel();
+    }
+
+    function updatePlaylistButtonLabel() {
+      const checkedCount = document.querySelectorAll('.playlist-item-check:checked').length;
+      const btnSpan = document.querySelector('#btn-download-playlist span');
+      if (btnSpan) {
+        btnSpan.innerText = `⬇ Download Selected (${checkedCount})`;
+      }
+    }
+
+    let cameFromPlaylist = false;
+
+    function analyzePlaylistEntry(videoUrl) {
+      cameFromPlaylist = true;
+      lastAutoPasted = videoUrl;
+      document.getElementById('desktop-url-input').value = videoUrl;
+      analyzeUrl(true);
+    }
+
+    function backToPlaylist() {
+      if (!currentPlaylistInfo) return;
+      cameFromPlaylist = false;
+      document.getElementById('media-inspector').style.display = 'none';
+      document.getElementById('playlist-inspector').style.display = 'flex';
+      if (currentPlaylistInfo.url) {
+        lastAutoPasted = currentPlaylistInfo.url;
+        document.getElementById('desktop-url-input').value = currentPlaylistInfo.url;
+      }
+    }
+
+    async function loadPlaylistFromInput() {
+      const url = (currentAnalyzedUrl || document.getElementById('desktop-url-input').value).trim();
+      if (!url) return;
+      const btn = document.getElementById('btn-load-playlist');
+      const label = btn ? btn.querySelector('.btn-skew-content') : null;
+      if (label) label.innerText = '⏳ Loading Playlist...';
+      if (btn) btn.disabled = true;
+
+      try {
+        const playlist = await invoke('extract_playlist', { url });
+        renderPlaylist(playlist);
+      } catch (err) {
+        showToast('Failed to load playlist: ' + err, true);
+      } finally {
+        if (label) label.innerText = '📑 Load Playlist';
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function downloadSelectedPlaylist() {
+      if (!currentPlaylistInfo || !Array.isArray(currentPlaylistInfo.entries)) return;
+      const selectedIndices = Array.from(document.querySelectorAll('.playlist-item-check:checked'))
+        .map(cb => Number(cb.getAttribute('data-index')));
+      if (selectedIndices.length === 0) {
+        showToast('Select at least one playlist video to download.', true);
+        return;
+      }
+
+      const preset = document.getElementById('playlist-quality-select').value;
+      const presetMap = {
+        best_max: { formatId: 'bestvideo+bestaudio/best', ext: 'mkv', label: 'Max Res MKV', isAudio: false },
+        '2160': { formatId: 'bestvideo[height<=2160]+bestaudio/best[height<=2160]', ext: 'mkv', label: '2160p 4K', isAudio: false },
+        '1440': { formatId: 'bestvideo[height<=1440]+bestaudio/best[height<=1440]', ext: 'mkv', label: '1440p 2K', isAudio: false },
+        '1080': { formatId: 'bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]', ext: 'mp4', label: '1080p HD', isAudio: false },
+        '720': { formatId: 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]', ext: 'mp4', label: '720p HD', isAudio: false },
+        '480': { formatId: 'bestvideo[height<=480]+bestaudio/best[height<=480]', ext: 'mp4', label: '480p SD', isAudio: false },
+        audio_mp3: { formatId: 'yt-audio:mp3', ext: 'mp3', label: '320k MP3', isAudio: true },
+        audio_m4a: { formatId: 'yt-audio:m4a', ext: 'm4a', label: 'M4A AAC', isAudio: true },
+      };
+      const cfg = presetMap[preset] || presetMap['1080'];
+
+      showToast(`Queued ${selectedIndices.length} playlist video(s) for download`);
+
+      for (const idx of selectedIndices) {
+        const entry = currentPlaylistInfo.entries[idx];
+        if (!entry) continue;
+        const cleanTitle = sanitizeFilenameJS(entry.title);
+        const filename = `${cleanTitle}.${cfg.ext}`;
+        await queueBackendDownload({
+          url: entry.url,
+          formatId: cfg.formatId,
+          mediaUrl: entry.url,
+          filename,
+          title: entry.title,
+          platform: 'YouTube',
+          qualityLabel: cfg.label,
+          ext: cfg.ext,
+          estSize: 'Queued',
+          isAudio: cfg.isAudio,
+        });
+      }
+    }
+
+    async function analyzeUrl(keepPlaylistBack = false) {
+      if (!keepPlaylistBack) {
+        cameFromPlaylist = false;
+      }
+      const url = document.getElementById('desktop-url-input').value.trim();
+      if (!url) {
+        showToast('Please paste a valid video or playlist URL first.', true);
+        return;
+      }
+
+      const btn = document.getElementById('btn-analyze');
+      const btnText = btn.querySelector('.btn-text');
+      if (btnText) btnText.innerText = "⚡ Analyzing...";
+      btn.disabled = true;
+
+      try {
+        if (!window.__TAURI__) {
+          throw new Error('Desktop backend not available');
+        }
+        const info = await invoke('extract_info', { url });
+        currentAnalyzedUrl = url;
+
+        if (info && info.is_playlist && info.playlist) {
+          renderPlaylist(info.playlist);
+          return;
+        }
+
+        currentMediaInfo = info;
+        document.getElementById('playlist-inspector').style.display = 'none';
+        const inspector = document.getElementById('media-inspector');
+        inspector.style.display = 'flex';
+
+        document.getElementById('inspector-title').innerText = info.title || 'Untitled Media';
+        document.getElementById('inspector-platform').innerText = (info.platform || 'Media') + ' HD';
+        document.getElementById('inspector-duration').innerText = formatDuration(info.duration);
+        document.getElementById('inspector-author').innerText = info.author ? `${info.author}` : (info.platform || 'Media Source');
+        if (info.thumbnail) {
+          document.getElementById('inspector-thumb').src = info.thumbnail;
+        }
+
+        const plBtn = document.getElementById('btn-load-playlist');
+        if (plBtn) {
+          plBtn.style.display = info.has_playlist ? 'inline-flex' : 'none';
+        }
+        const backBtn = document.getElementById('btn-back-playlist');
+        if (backBtn) {
+          backBtn.style.display = (cameFromPlaylist && currentPlaylistInfo) ? 'inline-flex' : 'none';
+        }
+
+        renderFormats(info);
+        switchFormatTab('video');
+      } catch (e) {
+        console.warn("Analyze failed:", e);
+        showToast('Could not analyze link: ' + e, true);
+      } finally {
+        if (btnText) btnText.innerText = "⚡ Analyze Link";
+        btn.disabled = false;
+      }
+    }
+
+    function switchFormatTab(type) {
+      document.getElementById('tab-fmt-video').classList.toggle('active', type === 'video');
+      document.getElementById('tab-fmt-audio').classList.toggle('active', type === 'audio');
+      document.getElementById('table-formats-video').style.display = type === 'video' ? 'table' : 'none';
+      document.getElementById('table-formats-audio').style.display = type === 'audio' ? 'table' : 'none';
+    }
+
+    async function queueBackendDownload({
+      url,
+      formatId,
+      mediaUrl,
+      filename,
+      title,
+      platform,
+      qualityLabel,
+      ext,
+      estSize,
+      isAudio,
+      clipStart,
+      clipEnd,
+      embedSubs,
+      embedThumbnail,
+      saveToVault,
+    }) {
+      const taskId = createTaskId();
+      const task = {
+        taskId,
+        filename,
+        platform: platform || 'Media',
+        formatLabel: qualityLabel || ext.toUpperCase(),
+        isAudio: Boolean(isAudio),
+        size: estSize || 'Fetching...',
+        downloaded: '0 B',
+        progress: 0,
+        speed: 'Starting...',
+        eta: '--',
+        status: 'queued',
+        error: null,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+
+      transferQueue.unshift(task);
+      renderTransfers();
+
+      try {
+        if (window.__TAURI__) {
+          await invoke('start_download', {
+            taskId,
+            url,
+            formatId,
+            mediaUrl,
+            filename,
+            title,
+            platform,
+            quality: qualityLabel,
+            ext,
+            clipStart: clipStart || null,
+            clipEnd: clipEnd || null,
+            embedSubs: Boolean(embedSubs),
+            embedThumbnail: Boolean(embedThumbnail),
+            saveToVault: Boolean(saveToVault),
+          });
+        }
+      } catch (err) {
+        task.status = 'failed';
+        task.error = String(err);
+        task.speed = 'Failed';
+        renderTransfers();
+        showToast('Failed to start download: ' + err, true);
+      }
+    }
+
+    async function startFormatDownload(formatIdx) {
+      if (!currentMediaInfo || !currentMediaInfo.formats || !currentMediaInfo.formats[formatIdx]) {
+        showToast('Analyze a link first before downloading.', true);
+        return;
+      }
+      const fmt = currentMediaInfo.formats[formatIdx];
+      const cleanTitle = sanitizeFilenameJS(currentMediaInfo.title);
+      const qTag = fmt.height ? `${fmt.height}p` : (fmt.file_ext || 'audio');
+      const ext = fmt.file_ext || 'mp4';
+
+      const preset = (appSettings && appSettings.naming_preset) || 'title_quality';
+      let filename = `${cleanTitle}_${qTag}.${ext}`;
+      if (preset === 'title_only') {
+        filename = `${cleanTitle}.${ext}`;
+      } else if (preset === 'silk_timestamp') {
+        filename = `SILK_${Date.now()}_${qTag}.${ext}`;
+      }
+
+      const isAudio = fmt.media_type === 'Audio';
+      const clipStart = document.getElementById('opt-clip-start')?.value?.trim() || '';
+      const clipEnd = document.getElementById('opt-clip-end')?.value?.trim() || '';
+      const embedSubs = Boolean(document.getElementById('opt-embed-subs')?.checked);
+      const embedThumbnail = Boolean(document.getElementById('opt-embed-thumb')?.checked);
+      const saveToVault = Boolean(document.getElementById('opt-save-vault')?.checked);
+
+      showToast(`Starting download: ${fmt.quality}`);
+
+      await queueBackendDownload({
+        url: currentAnalyzedUrl || document.getElementById('desktop-url-input').value.trim(),
+        formatId: fmt.format_id,
+        mediaUrl: fmt.url,
+        filename,
+        title: currentMediaInfo.title,
+        platform: currentMediaInfo.platform || 'YouTube',
+        qualityLabel: fmt.quality,
+        ext,
+        estSize: fmt.file_size ? formatBytes(fmt.file_size) : 'Calculating...',
+        isAudio,
+        clipStart,
+        clipEnd,
+        embedSubs,
+        embedThumbnail,
+        saveToVault,
+      });
+    }
+
+    async function startDownload(legacyFormat) {
+      const url = document.getElementById('desktop-url-input').value.trim();
+      const ext = legacyFormat === 'audio-72' ? 'm4a' : (legacyFormat.startsWith('audio') ? 'mp3' : 'mp4');
+      await queueBackendDownload({
+        url,
+        formatId: legacyFormat === 'audio-320' ? 'yt-audio:mp3' : 'bestvideo+bestaudio/best',
+        mediaUrl: url,
+        filename: `SILK_${Date.now()}.${ext}`,
+        title: 'Captured Media',
+        platform: 'Stream',
+        qualityLabel: legacyFormat,
+        ext,
+        estSize: 'Auto',
+        isAudio: legacyFormat.startsWith('audio'),
+      });
+    }
+
+    async function openSavedFile(filename, reveal = true) {
+      try {
+        if (window.__TAURI__) {
+          await invoke('open_saved_file', { filename, reveal });
+        }
+      } catch (err) {
+        openDownloadsFolder();
+      }
+    }
+
+    async function refreshLibrary() {
+      const grid = document.getElementById('library-grid');
+      if (!grid || !window.__TAURI__) return;
+      try {
+        const records = await invoke('get_history');
+        const completed = (Array.isArray(records) ? records : []).filter(r => r.status === 'Completed');
+        if (completed.length === 0) {
+          grid.innerHTML = `
+            <div style="grid-column:1/-1; background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:14px; padding:42px 20px; text-align:center; color:var(--text-dim); font-size:13px;">
+              Your saved downloads from this device will appear here.
+            </div>`;
+          return;
+        }
+        grid.innerHTML = completed.slice(0, 24).map(item => `
+          <div style="background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:10px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <span class="quality-badge">${escapeHtml(item.quality || 'HD')}</span>
+              <span style="font-size:11px; color:var(--text-dim);">${escapeHtml(item.platform || 'Media')}</span>
+            </div>
+            <div style="font-size:13.5px; font-weight:700; line-height:1.4;">${escapeHtml(item.title)}</div>
+            <div style="font-size:11.5px; color:var(--text-muted);">${item.file_size ? formatBytes(item.file_size) : 'Saved'} • ${new Date(item.created_at).toLocaleDateString()}</div>
+            <div style="margin-top:auto;">
+              <button class="btn-166 btn-subtle" onclick="openDownloadsFolder()"><span class="btn-skew-content">📂 Open Folder</span></button>
+            </div>
+          </div>`).join('');
+      } catch (e) {
+        console.warn('History load:', e);
+      }
+    }
+
+    function showToast(msg, isError = false) {
+      let box = document.getElementById('silk-toast');
+      if (!box) {
+        box = document.createElement('div');
+        box.id = 'silk-toast';
+        box.style.cssText = 'position:fixed;bottom:20px;right:24px;z-index:2000;padding:10px 18px;border-radius:10px;font-size:12.5px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,0.5);transition:opacity 0.25s ease;pointer-events:none;';
+        document.body.appendChild(box);
+      }
+      box.style.background = isError ? 'rgba(244,63,94,0.92)' : 'rgba(18,18,28,0.95)';
+      box.style.border = isError ? '1px solid #fb7185' : '1px solid rgba(16,185,129,0.45)';
+      box.style.color = '#f8fafc';
+      box.innerText = msg;
+      box.style.opacity = '1';
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => { box.style.opacity = '0'; }, 2800);
+    }
+
+    // ================= MEDIA CONVERTER =================
+    let selectedConverterFile = null;
+    let lastConvertedFilename = '';
+
+    async function pickConverterFile() {
+      try {
+        if (!window.__TAURI__) return;
+        const picked = await invoke('pick_media_file');
+        if (!picked) return;
+        selectedConverterFile = picked;
+        document.getElementById('converter-title').innerText = picked.name;
+        const durTxt = picked.duration_secs ? ` • ${formatDuration(picked.duration_secs)}` : '';
+        document.getElementById('converter-subtitle').innerText = `${formatBytes(picked.size)}${durTxt} • Ready for FFmpeg conversion.`;
+        document.getElementById('btn-start-convert').style.display = 'inline-flex';
+        document.getElementById('converter-progress-box').style.display = 'none';
+      } catch (err) {
+        showToast('Failed to select file: ' + err, true);
+      }
+    }
+
+    async function startMediaConversion() {
+      if (!selectedConverterFile || !window.__TAURI__) {
+        showToast('Choose a media file first.', true);
+        return;
+      }
+      const preset = document.getElementById('converter-format-select').value;
+      const map = {
+        mp3_320: { fmt: 'mp3', bitrate: 320 },
+        mp3_192: { fmt: 'mp3', bitrate: 192 },
+        m4a_256: { fmt: 'm4a', bitrate: 256 },
+        flac: { fmt: 'flac', bitrate: null },
+        wav: { fmt: 'wav', bitrate: null },
+        mp4: { fmt: 'mp4', bitrate: null },
+      };
+      const cfg = map[preset] || map.mp3_320;
+      const taskId = 'conv_' + Date.now();
+
+      document.getElementById('converter-progress-box').style.display = 'block';
+      document.getElementById('converter-result-actions').style.display = 'none';
+      document.getElementById('converter-prog-label').innerText = `Converting to ${cfg.fmt.toUpperCase()}...`;
+      document.getElementById('converter-prog-pct').innerText = '0%';
+      document.getElementById('converter-prog-bar').style.width = '2%';
+      document.getElementById('converter-prog-bar').style.background = '';
+
+      try {
+        await invoke('convert_media', {
+          taskId,
+          inputPath: selectedConverterFile.path,
+          targetFormat: cfg.fmt,
+          bitrateKbps: cfg.bitrate,
+        });
+      } catch (err) {
+        showToast('Conversion error: ' + err, true);
+      }
+    }
+
+    if (tauriListen) {
+      tauriListen('convert-progress', (ev) => {
+        const p = ev.payload;
+        if (!p) return;
+        const bar = document.getElementById('converter-prog-bar');
+        const label = document.getElementById('converter-prog-label');
+        const pct = document.getElementById('converter-prog-pct');
+        const actions = document.getElementById('converter-result-actions');
+        if (p.status === 'converting') {
+          const val = Math.round(p.progress || 0);
+          if (bar) bar.style.width = val + '%';
+          if (pct) pct.innerText = val + '%';
+        } else if (p.status === 'complete') {
+          lastConvertedFilename = p.output_filename || '';
+          if (bar) { bar.style.width = '100%'; bar.style.background = 'var(--accent-green)'; }
+          if (pct) pct.innerText = '100%';
+          if (label) label.innerText = `Complete: ${lastConvertedFilename} (${formatBytes(p.file_size)})`;
+          if (actions) actions.style.display = 'flex';
+          showToast(`Converted: ${lastConvertedFilename}`);
+        } else if (p.status === 'failed') {
+          if (bar) { bar.style.width = '100%'; bar.style.background = 'var(--accent-rose)'; }
+          if (label) label.innerText = 'Failed: ' + (p.error || 'FFmpeg error');
+          showToast('Conversion failed: ' + (p.error || ''), true);
+        }
+      });
+    }
+
+    // ================= WEB STREAM SNIFFER =================
+    let sniffedStreams = [];
+
+    function renderSnifferResults() {
+      const container = document.getElementById('sniffer-results');
+      if (!container) return;
+      if (sniffedStreams.length === 0) {
+        container.innerHTML = `
+          <div style="padding:28px 16px; text-align:center; color:var(--text-dim); font-size:13px; border:1px dashed var(--border-subtle); border-radius:10px;">
+            Enter a URL and click <strong>Scan Page</strong> for direct stream detection, or launch <strong>Live Browser</strong> to intercept HLS (.m3u8) / DASH / MP4 streams while browsing.
+          </div>`;
+        return;
+      }
+      container.innerHTML = sniffedStreams.map((s, idx) => `
+        <div style="background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.28); border-radius:10px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; gap:14px;">
+          <div style="min-width:0; flex:1;">
+            <div style="font-size:12.5px; font-weight:700; color:var(--accent-green);">🎯 ${escapeHtml(s.stream_type)} • ${escapeHtml(s.quality)} <span style="color:var(--text-dim); font-weight:600;">(${escapeHtml(s.source)})</span></div>
+            <div class="col-ellipsis" style="font-size:11px; color:var(--text-muted); margin-top:2px;" title="${escapeHtml(s.url)}">${escapeHtml(s.url)}</div>
+          </div>
+          <button class="btn-84" onclick="captureSniffedStream(${idx})">
+            <span>⚡ Capture</span>
+          </button>
+        </div>`).join('');
+    }
+
+    function addSniffedStream(stream) {
+      if (!stream || !stream.url) return;
+      if (sniffedStreams.some(x => x.url === stream.url)) return;
+      sniffedStreams.unshift(stream);
+      renderSnifferResults();
+    }
+
+    async function scanStreams() {
+      const url = document.getElementById('sniffer-url-input').value.trim();
+      if (!url) {
+        showToast('Enter a webpage URL to scan.', true);
+        return;
+      }
+      showToast('Scanning page for media streams...');
+      try {
+        const list = await invoke('sniff_streams', { url });
+        if (!Array.isArray(list) || list.length === 0) {
+          showToast('No direct streams found in HTML. Try Live Browser!', true);
+        } else {
+          list.forEach(addSniffedStream);
+          showToast(`Found ${list.length} stream(s)`);
+        }
+      } catch (err) {
+        showToast('Scan failed: ' + err, true);
+      }
+    }
+
+    async function openSnifferBrowser() {
+      let url = document.getElementById('sniffer-url-input').value.trim();
+      if (!url) url = 'https://www.youtube.com';
+      if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+      try {
+        await invoke('open_sniffer_browser', { url });
+        showToast('Sniffer browser opened — play a video to intercept its stream');
+      } catch (err) {
+        showToast('Could not open browser: ' + err, true);
+      }
+    }
+
+    function clearSniffedStreams() {
+      sniffedStreams = [];
+      renderSnifferResults();
+    }
+
+    async function captureSniffedStream(idx) {
+      const s = sniffedStreams[idx];
+      if (!s) return;
+      const ext = s.url.includes('.mp3') ? 'mp3' : (s.url.includes('.m4a') ? 'm4a' : 'mp4');
+      showToast('Capturing intercepted stream...');
+      await queueBackendDownload({
+        url: s.url,
+        formatId: 'bestvideo+bestaudio/best',
+        mediaUrl: s.url,
+        filename: `SILK_Capture_${Date.now()}.${ext}`,
+        title: 'Intercepted Stream',
+        platform: 'Sniffer',
+        qualityLabel: s.quality || 'Stream',
+        ext,
+        estSize: 'Stream',
+        isAudio: ext === 'mp3' || ext === 'm4a',
+      });
+    }
+
+    if (tauriListen) {
+      tauriListen('sniffer-intercepted', (ev) => {
+        if (ev && ev.payload) {
+          addSniffedStream(ev.payload);
+        }
+      });
+    }
+
+    // ================= SETTINGS & AUTO-PASTE WATCHER =================
+    let appSettings = {
+      download_dir: '',
+      naming_preset: 'title_quality',
+      auto_paste: false,
+      default_embed_subs: false,
+      default_embed_thumb: true,
+    };
+    let lastAutoPasted = '';
+
+    async function loadAppSettings() {
+      if (!window.__TAURI__) return;
+      try {
+        const s = await invoke('get_settings');
+        if (s) {
+          appSettings = s;
+          const d = document.getElementById('setting-download-dir');
+          const n = document.getElementById('setting-naming-preset');
+          const ap = document.getElementById('setting-auto-paste');
+          const es = document.getElementById('setting-embed-subs');
+          const et = document.getElementById('setting-embed-thumb');
+          if (d) d.value = s.download_dir || '';
+          if (n) n.value = s.naming_preset || 'title_quality';
+          if (ap) ap.checked = Boolean(s.auto_paste);
+          if (es) es.checked = Boolean(s.default_embed_subs);
+          if (et) et.checked = Boolean(s.default_embed_thumb);
+
+          const tap = document.getElementById('toggle-auto-paste');
+          const oes = document.getElementById('opt-embed-subs');
+          const oet = document.getElementById('opt-embed-thumb');
+          if (tap) tap.checked = Boolean(s.auto_paste);
+          if (oes) oes.checked = Boolean(s.default_embed_subs);
+          if (oet) oet.checked = Boolean(s.default_embed_thumb);
+        }
+      } catch (err) {
+        console.warn('loadAppSettings:', err);
+      }
+    }
+
+    async function browseDownloadFolder() {
+      if (!window.__TAURI__) return;
+      try {
+        const chosen = await invoke('pick_download_folder');
+        if (chosen) {
+          document.getElementById('setting-download-dir').value = chosen;
+        }
+      } catch (err) {
+        showToast('Could not pick folder: ' + err, true);
+      }
+    }
+
+    async function saveAppSettings() {
+      if (!window.__TAURI__) return;
+      const next = {
+        download_dir: document.getElementById('setting-download-dir').value.trim(),
+        naming_preset: document.getElementById('setting-naming-preset').value,
+        auto_paste: Boolean(document.getElementById('setting-auto-paste').checked),
+        default_embed_subs: Boolean(document.getElementById('setting-embed-subs').checked),
+        default_embed_thumb: Boolean(document.getElementById('setting-embed-thumb').checked),
+      };
+      try {
+        appSettings = await invoke('save_settings', { newSettings: next });
+        await loadAppSettings();
+        showToast('Settings saved');
+      } catch (err) {
+        showToast('Failed to save settings: ' + err, true);
+      }
+    }
+
+    async function onAutoPasteToggle(enabled) {
+      appSettings.auto_paste = Boolean(enabled);
+      const setCb = document.getElementById('setting-auto-paste');
+      if (setCb) setCb.checked = appSettings.auto_paste;
+      if (window.__TAURI__) {
+        try { await invoke('save_settings', { newSettings: appSettings }); } catch (_) {}
+      }
+      if (enabled) {
+        showToast('Auto-Paste enabled: copied video links will analyze automatically');
+        checkAutoPasteClipboard();
+      }
+    }
+
+    async function checkAutoPasteClipboard() {
+      if (!appSettings.auto_paste || !document.hasFocus()) return;
+      try {
+        const text = (await navigator.clipboard.readText() || '').trim();
+        if (!text || text === lastAutoPasted) return;
+        const isMediaUrl = /^https?:\/\/(www\.|m\.|vm\.|vt\.|music\.)?(youtube\.com|youtu\.be|tiktok\.com|instagram\.com|facebook\.com|fb\.watch|twitter\.com|x\.com|reddit\.com|pinterest\.com|vimeo\.com)\//i.test(text);
+        if (isMediaUrl) {
+          lastAutoPasted = text;
+          const input = document.getElementById('desktop-url-input');
+          if (input && input.value.trim() !== text) {
+            input.value = text;
+            showToast('Detected copied media link — analyzing...');
+            analyzeUrl();
+          }
+        }
+      } catch (_) {}
+    }
+
+    window.addEventListener('focus', () => {
+      if (appSettings.auto_paste) checkAutoPasteClipboard();
+    });
+    setInterval(checkAutoPasteClipboard, 2000);
+    loadAppSettings();
+
+    async function openDownloadsFolder() {
+      try {
+        if (window.__TAURI__) {
+          await invoke('open_downloads_folder');
+          return;
+        }
+      } catch (err) {
+        showToast('Could not open Explorer: ' + err, true);
+      }
+    }
+
+    async function openVaultFolder() {
+      try {
+        if (window.__TAURI__) {
+          await invoke('open_vault_folder');
+        }
+      } catch (err) {
+        showToast('Could not open Vault folder: ' + err, true);
+      }
+    }
+
+    function openVipModal() {
+      document.getElementById('vip-modal').classList.add('active');
+    }
+
+    function closeVipModal() {
+      document.getElementById('vip-modal').classList.remove('active');
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes) return '0 B';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function renderVaultEntries(entries) {
+      const tbody = document.getElementById('vault-entries-tbody');
+      const countEl = document.getElementById('vault-stat-count');
+      const sizeEl = document.getElementById('vault-stat-size');
+      const list = Array.isArray(entries) ? entries : [];
+      const totalBytes = list.reduce((acc, item) => acc + (item.file_size || 0), 0);
+
+      if (countEl) countEl.innerText = list.length;
+      if (sizeEl) sizeEl.innerText = formatBytes(totalBytes);
+
+      if (list.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="5" style="text-align:center; padding:32px 16px; color:var(--text-dim); font-size:13px;">
+              Your encrypted vault is unlocked and empty. Protected media added to the vault will appear here.
+            </td>
+          </tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map(entry => `
+        <tr>
+          <td>
+            <div class="file-name-cell">
+              <div class="file-type-icon">🔐</div>
+              <div class="col-ellipsis" style="font-weight:700;" title="${escapeHtml(entry.original_name)}">${escapeHtml(entry.original_name)}</div>
+            </div>
+          </td>
+          <td>${escapeHtml(entry.media_type || 'Media')}</td>
+          <td>${formatBytes(entry.file_size)}</td>
+          <td>${new Date(entry.added_at).toLocaleString()}</td>
+          <td style="text-align:right;">
+            <div class="row-actions" style="justify-content:flex-end;">
+              <button class="btn-icon-action" title="Decrypt & Play" onclick="decryptVaultEntry('${escapeHtml(entry.id)}', true)">▶</button>
+              <button class="btn-icon-action" title="Export Decrypted Copy" onclick="decryptVaultEntry('${escapeHtml(entry.id)}', false)">💾</button>
+              <button class="btn-icon-action" title="Delete from Vault" onclick="deleteVaultEntry('${escapeHtml(entry.id)}')">✕</button>
+            </div>
+          </td>
+        </tr>`).join('');
+    }
+
+    async function addLocalFileToVault() {
+      if (!window.__TAURI__) return;
+      const deleteOriginal = Boolean(document.getElementById('vault-delete-orig')?.checked);
+      try {
+        await invoke('encrypt_to_vault', { filePath: null, deleteOriginal });
+        const entries = await invoke('get_vault_entries');
+        renderVaultEntries(entries);
+        showToast('File encrypted & locked inside SILK Vault');
+      } catch (err) {
+        if (String(err) !== 'No file selected') {
+          showToast('Vault encryption failed: ' + err, true);
+        }
+      }
+    }
+
+    async function encryptTransferToVault(filename) {
+      if (!window.__TAURI__) return;
+      try {
+        await invoke('encrypt_saved_download_to_vault', { filename, deleteOriginal: true });
+        showToast(`Encrypted & moved ${filename} to SILK Vault`);
+        if (document.getElementById('vault-unlocked-view').style.display === 'block') {
+          const entries = await invoke('get_vault_entries');
+          renderVaultEntries(entries);
+        }
+      } catch (err) {
+        showToast('Could not encrypt file: ' + err, true);
+      }
+    }
+
+    async function decryptVaultEntry(id, openAfter) {
+      if (!window.__TAURI__) return;
+      try {
+        const outPath = await invoke('decrypt_vault_entry', { id, openAfter });
+        showToast(openAfter ? 'Decrypted & opened media' : `Exported to ${outPath}`);
+      } catch (err) {
+        if (String(err) !== 'Export cancelled') {
+          showToast('Decrypt failed: ' + err, true);
+        }
+      }
+    }
+
+    async function deleteVaultEntry(id) {
+      try {
+        if (window.__TAURI__) {
+          await invoke('delete_vault_entry', { id });
+          const entries = await invoke('get_vault_entries');
+          renderVaultEntries(entries);
+          showToast('Removed entry from vault');
+        }
+      } catch (err) {
+        showToast('Failed to remove entry: ' + err, true);
+      }
+    }
+
+    // Secure vault PIN entry -> switches to real unlocked Vault view
+    async function unlockVault() {
+      const pin = document.getElementById('vault-pin');
+      const errEl = document.getElementById('vault-error-msg');
+      if (!pin) return;
+      if (errEl) errEl.innerText = '';
+
+      if (pin.value.length !== 6) {
+        pin.focus();
+        pin.style.borderColor = '#f43f5e';
+        if (errEl) errEl.innerText = 'Please enter a 6-digit master PIN.';
+        setTimeout(() => { pin.style.borderColor = ''; }, 900);
+        return;
+      }
+
+      let entries = [];
+      try {
+        if (window.__TAURI__) {
+          entries = await invoke('unlock_vault', { pin: pin.value });
+        }
+      } catch (err) {
+        pin.style.borderColor = '#f43f5e';
+        if (errEl) errEl.innerText = String(err);
+        setTimeout(() => { pin.style.borderColor = ''; }, 900);
+        return;
+      }
+
+      pin.value = '';
+      document.getElementById('vault-locked-view').style.display = 'none';
+      document.getElementById('vault-unlocked-view').style.display = 'block';
+
+      const badge = document.getElementById('vault-status-badge');
+      const dot = document.getElementById('vault-status-dot');
+      const text = document.getElementById('vault-status-text');
+      if (badge) {
+        badge.style.background = 'rgba(16,185,129,0.12)';
+        badge.style.borderColor = 'rgba(16,185,129,0.35)';
+        badge.style.color = '#34d399';
+      }
+      if (dot) {
+        dot.style.background = '#10b981';
+        dot.style.boxShadow = '0 0 8px #10b981';
+      }
+      if (text) text.innerText = 'Vault Unlocked';
+      document.getElementById('vault-stat-unlocked').innerText = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('vault-stat-engine').innerText = 'Unlocked';
+
+      renderVaultEntries(entries);
+    }
+
+    function lockVault() {
+      document.getElementById('vault-unlocked-view').style.display = 'none';
+      document.getElementById('vault-locked-view').style.display = 'grid';
+
+      const badge = document.getElementById('vault-status-badge');
+      const dot = document.getElementById('vault-status-dot');
+      const text = document.getElementById('vault-status-text');
+      if (badge) {
+        badge.style.background = '';
+        badge.style.borderColor = '';
+        badge.style.color = '';
+      }
+      if (dot) {
+        dot.style.background = '';
+        dot.style.boxShadow = '';
+      }
+      if (text) text.innerText = 'Vault Locked';
+      document.getElementById('vault-stat-engine').innerText = 'Locked';
+    }
+
+</script>
+</body>
+</html>

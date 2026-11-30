@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Silk Save app icon">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#262b28"/>
+      <stop offset="1" stop-color="#0c0e0d"/>
+    </linearGradient>
+    <linearGradient id="ar1" gradientUnits="userSpaceOnUse" x1="256" y1="110" x2="256" y2="360">
+      <stop offset="0" stop-color="#5df07a"/>
+      <stop offset="1" stop-color="#06960e"/>
+    </linearGradient>
+    <linearGradient id="wv1" gradientUnits="userSpaceOnUse" x1="130" y1="0" x2="390" y2="0">
+      <stop offset="0" stop-color="#06960e"/>
+      <stop offset="1" stop-color="#5df07a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg1)"/>
+  <rect x="3" y="3" width="506" height="506" rx="113" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="2"/>
+  <path d="M256 118V318M172 244L256 328L340 244" fill="none" stroke="url(#ar1)" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M130 404C190 366 250 442 382 392" fill="none" stroke="url(#wv1)" stroke-width="34" stroke-linecap="round"/>
+</svg>

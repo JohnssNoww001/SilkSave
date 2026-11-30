@@ -1,0 +1,20 @@
+[package]
+name = "snapsave-ffi"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+name = "snapsave_ffi"
+
+[dependencies]
+snapsave-core = { path = "../core" }
+uniffi.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+

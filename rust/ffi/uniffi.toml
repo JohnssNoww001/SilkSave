@@ -1,0 +1,10 @@
+# UniFFI bindings configuration for SnapSave
+# Used by `uniffi-bindgen generate` when producing Kotlin sources.
+
+[bindings.kotlin]
+package_name = "com.snapsave.core"
+cdylib_name = "snapsave_ffi"
+
+# Generate code compatible with the Android target
+# (uses JNA for JNI bridging)
+android = true

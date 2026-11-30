@@ -1,0 +1,19 @@
+﻿# build output
+**/target/
+**/node_modules/
+.gradle/
+android/build/
+android/app/build/
+android/local.properties
+# large binaries
+*.exe
+*.apk
+*.aab
+*.dll
+*.so
+*.dylib
+desktop/src-tauri/bin/
+android/app/src/main/jniLibs/
+# runtime
+*.log
+.zwork/
