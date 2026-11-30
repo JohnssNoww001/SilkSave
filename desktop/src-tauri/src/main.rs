@@ -493,7 +493,23 @@ async fn start_download(
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or(&display_title);
-    let safe_stem = sanitize_filename_stem(raw_stem);
+
+    // The naming preset was exposed in Settings but never applied.
+    let naming_preset = settings::load_settings(&state.app_dir).naming_preset;
+    let title_stem = sanitize_filename_stem(if display_title.trim().is_empty() {
+        raw_stem
+    } else {
+        display_title.as_str()
+    });
+    let safe_stem = match naming_preset.as_str() {
+        "title_only" => title_stem,
+        "silk_timestamp" => format!(
+            "SILK_{}_{}",
+            chrono::Utc::now().timestamp_millis(),
+            title_stem
+        ),
+        _ => sanitize_filename_stem(raw_stem),
+    };
     let unique_stem = ensure_unique_stem(&downloads_dir, &safe_stem, expected_ext);
 
     let spec = DownloadJobSpec {
@@ -1104,11 +1120,14 @@ async fn run_ytdlp_download(
         cmd.arg("--add-metadata");
     }
 
+    // `--parse-metadata` takes a metadata *field* as FROM, so passing the user's literal
+    // title there did nothing (or errored). Setting a literal is what --replace-in-metadata
+    // is for.
     if let Some(ref mt) = spec.meta_title {
-        cmd.args(["--parse-metadata", &format!("{}:%(meta_title)s", mt.replace(':', " "))]);
+        cmd.args(["--replace-in-metadata", "title", ".*", mt]);
     }
     if let Some(ref ma) = spec.meta_artist {
-        cmd.args(["--parse-metadata", &format!("{}:%(meta_artist)s", ma.replace(':', " "))]);
+        cmd.args(["--replace-in-metadata", "artist", ".*", ma]);
     }
 
     if spec.sponsorblock {
@@ -1950,8 +1969,10 @@ fn open_saved_file(
                 .spawn()
                 .map_err(|e| format!("Failed to open Explorer: {}", e))?;
         } else {
-            std::process::Command::new("cmd")
-                .args(["/C", "start", "", &target.to_string_lossy()])
+            // `cmd /C start` re-parses its command line, so a title like "Rock & Roll.mp4"
+            // was split into two commands and never opened. Explorer takes a plain path.
+            std::process::Command::new("explorer")
+                .arg(&target)
                 .spawn()
                 .map_err(|e| format!("Failed to open file: {}", e))?;
         }
@@ -2206,8 +2227,8 @@ async fn decrypt_vault_entry(
 
     #[cfg(target_os = "windows")]
     if open_after {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &target_path.to_string_lossy()])
+        std::process::Command::new("explorer")
+            .arg(&target_path)
             .spawn()
             .map_err(|e| format!("Failed to open decrypted file: {}", e))?;
     }
@@ -2443,10 +2464,44 @@ fn setup_tray_icon(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+fn resolve_app_dir() -> PathBuf {
+    // `std::env::var` returns Ok("") for a variable that is set but empty (common in
+    // service/CI sessions). Treating that as valid produced a *relative* path, so the
+    // database and vault landed in whatever the working directory happened to be.
+    let non_empty = |key: &str| {
+        std::env::var(key)
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+
+    if let Some(base) = non_empty("APPDATA") {
+        return base.join("SilkSave");
+    }
+
+    #[cfg(target_os = "windows")]
+    if let Some(profile) = non_empty("USERPROFILE") {
+        return profile.join("AppData").join("Roaming").join("SilkSave");
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    if let Some(home) = non_empty("HOME") {
+        return home
+            .join(".local")
+            .join("share")
+            .join("SilkSave");
+    }
+
+    // Last resort: keep data next to the executable rather than in the CWD.
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("SilkSave")))
+        .unwrap_or_else(|| PathBuf::from("SilkSave"))
+}
+
 fn main() {
-    let app_dir = std::env::var("APPDATA")
-        .map(|p| PathBuf::from(p).join("SilkSave"))
-        .unwrap_or_else(|_| PathBuf::from(".silksave"));
+    let app_dir = resolve_app_dir();
     let _ = std::fs::create_dir_all(&app_dir);
 
     system::install_panic_hook(app_dir.clone());

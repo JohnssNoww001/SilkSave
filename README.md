@@ -76,15 +76,18 @@
    - **🌐 Live Browser (`open_sniffer_browser`)**: Opens an embedded `WebviewWindow` (`silk-sniffer-browser`) injecting a network/media hook across `fetch`, `XMLHttpRequest`, and `<video>`/`<audio>` elements. Intercepted stream URLs are forwarded safely via `on_navigation` (`silk-sniff.invalid`) -> `sniffer-intercepted` events with 1-click **⚡ Capture**.
 
 6. **Encrypted Desktop Locker (`#view-vault`)**
-   - Protected by a 6-digit master PIN persisted on first unlock (`%APPDATA%\SilkSave\vault.pin`).
-   - Uses chunked (1 MiB) **ChaCha20-Poly1305 AEAD** encryption (`SVLT` header + per-chunk 12-byte random nonce + ciphertext + 16-byte tag) stored under `%APPDATA%\SilkSave\vault\`.
+   - 6-digit master PIN → **Argon2id** (19 MiB, t=2, p=1) → a random 32-byte master key wrapped in `%APPDATA%\SilkSave\vault.meta.json`. An optional **recovery key** is generated once at creation and shown in a save-it dialog.
+   - Chunked (1 MiB) **ChaCha20-Poly1305 AEAD** in the `SVL2` container: the header records the plaintext length and each chunk's index is bound as associated data, so truncation or chunk reordering fails authentication. Legacy `SVLT` files still open and are re-encrypted during migration.
+   - Session controls: **idle auto-lock** (1/5/15/30 min or never), manual **Lock Vault** that clears the in-memory key and shreds the preview cache, **Change PIN**, and encrypted **Backup / Restore** (`.silkvault`).
+   - Vault blobs live under `%APPDATA%\SilkSave\vault\` with random UUID names; original file names exist only in SQLite.
    - Unlocked workspace actions: **🔐 Add File to Vault** (with optional *"Shred original"*), **▶ Decrypt & Play** (into `%APPDATA%\SilkSave\vault_preview\`), **💾 Export Decrypted Copy**, **📂 Open Vault Folder**, and **✕ Delete**.
 
 7. **Workstation Settings (`#view-settings`)**
    - Persisted to `%APPDATA%\SilkSave\settings.json`:
      - Custom Download Destination Folder (native folder picker via `pick_download_folder`)
-     - Filename Naming Convention (`title_quality`, `title_only`, `silk_timestamp`)
-     - Default toggles for `auto_paste`, `default_embed_subs`, and `default_embed_thumb`.
+     - Filename Naming Convention — `title_quality`, `title_only`, `silk_timestamp` (applied when the download is queued)
+     - Default toggles for `auto_paste`, `default_embed_subs`, and `default_embed_thumb`
+   - **System & Tools** panel: bundled `yt-dlp` / `ffmpeg` / `ffprobe` versions, one-click `yt-dlp -U`, free disk space on the download drive, diagnostic log export, and the app update check.
 
 ---
 

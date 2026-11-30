@@ -1535,6 +1535,9 @@
               <button class="btn-166 btn-subtle btn-inline-paste" onclick="pasteClipboard()">
                 <span class="btn-skew-content">📋 Paste</span>
               </button>
+              <button class="btn-166 btn-subtle btn-inline-paste" onclick="importUrlsFromFile()" title="Queue every link in a .txt file">
+                <span class="btn-skew-content">📥 Batch</span>
+              </button>
             </div>
             <button class="btn-112" id="btn-analyze" onclick="analyzeUrl()">
               <span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span><span class="btn-beam"></span>
@@ -1760,6 +1763,8 @@
         <div class="section-header-row">
           <div class="section-title-desktop">All Download Tasks</div>
           <div style="display:flex; gap:10px; align-items:center;">
+            <button class="btn-166 btn-subtle" onclick="pauseAllTransfers()"><span class="btn-skew-content">⏸ Pause All</span></button>
+            <button class="btn-166 btn-subtle" onclick="resumeAllTransfers()"><span class="btn-skew-content">▶ Resume All</span></button>
             <button class="btn-166 btn-subtle" onclick="clearAllTransfers()"><span class="btn-skew-content">🗑 Clear List</span></button>
             <button class="btn-166 btn-subtle" onclick="openDownloadsFolder()"><span class="btn-skew-content">📂 Open Downloads Folder</span></button>
           </div>
@@ -1931,6 +1936,18 @@
             </button>
             <div class="vault-hint">First unlock sets your 6-digit master PIN on this device.</div>
 
+            <button class="btn-166 btn-subtle" style="width:100%; margin-top:12px;" onclick="toggleRecoveryPanel()">
+              <span class="btn-skew-content">🆘 Forgot PIN? Use Recovery Key</span>
+            </button>
+            <div id="vault-recovery-panel" style="display:none; margin-top:12px; padding:14px; background:rgba(244,63,94,0.06); border:1px solid rgba(244,63,94,0.25); border-radius:12px;">
+              <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:10px; line-height:1.5;">
+                Enter the recovery key shown when you first created the vault, then choose a new PIN.
+              </div>
+              <input id="vault-recovery-key" class="vault-pin-input" style="font-size:13px; letter-spacing:0.5px; width:100%; margin-bottom:8px;" placeholder="SILK-XXXX-XXXX-XXXX-XXXX-XXXX">
+              <input id="vault-recovery-newpin" type="password" maxlength="6" inputmode="numeric" class="vault-pin-input" placeholder="New 6-digit PIN" style="width:100%; margin-bottom:10px;" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)">
+              <button class="btn-166" style="--bg_166:#10b981; width:100%;" onclick="recoverVault()"><span class="btn-skew-content">Restore Access</span></button>
+            </div>
+
             <div class="vault-divider"><span>SECURITY ENGINE</span></div>
             <div class="vault-engine-row">
               <div class="vault-engine-item"><span class="vault-engine-dot"></span> AEAD Cipher</div>
@@ -1958,6 +1975,16 @@
                 </label>
                 <button class="btn-84" onclick="addLocalFileToVault()"><span>🔐 Add File to Vault</span></button>
                 <button class="btn-166 btn-subtle" onclick="openVaultFolder()"><span class="btn-skew-content">📂 Open Vault Folder</span></button>
+                <button class="btn-166 btn-subtle" onclick="changeVaultPin()"><span class="btn-skew-content">🔑 Change PIN</span></button>
+                <button class="btn-166 btn-subtle" onclick="exportVaultBackup()"><span class="btn-skew-content">💾 Backup</span></button>
+                <button class="btn-166 btn-subtle" onclick="importVaultBackup()"><span class="btn-skew-content">📥 Restore</span></button>
+                <select id="vault-auto-lock" class="vault-pin-input" style="font-size:11.5px; padding:8px 10px; width:auto;" onchange="setVaultAutoLock(this.value)" title="Lock the vault automatically when idle">
+                  <option value="1">Auto-lock: 1 min</option>
+                  <option value="5" selected>Auto-lock: 5 min</option>
+                  <option value="15">Auto-lock: 15 min</option>
+                  <option value="30">Auto-lock: 30 min</option>
+                  <option value="0">Auto-lock: Never</option>
+                </select>
                 <button class="btn-166" style="--bg_166:#e11d48;" onclick="lockVault()"><span class="btn-skew-content">🔒 Lock Vault</span></button>
               </div>
             </div>
@@ -2045,6 +2072,19 @@
 
           <div style="padding-top:8px;">
             <button class="btn-84" onclick="saveAppSettings()"><span>💾 Save Settings</span></button>
+          </div>
+
+          <div style="border-top:1px solid var(--border-subtle); padding-top:18px; display:flex; flex-direction:column; gap:12px;">
+            <div style="font-size:13px; font-weight:700;">System &amp; Tools</div>
+            <div id="system-tools-status" style="font-size:12px; color:var(--text-muted); line-height:1.8; font-variant-numeric:tabular-nums;">Checking bundled tools…</div>
+            <div id="system-disk-status" style="font-size:12px; color:var(--text-muted);"></div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button class="btn-166 btn-subtle" onclick="refreshSystemStatus()"><span class="btn-skew-content">⟳ Re-check</span></button>
+              <button class="btn-166 btn-subtle" onclick="runYtdlpUpdate()"><span class="btn-skew-content">⬆ Update yt-dlp</span></button>
+              <button class="btn-166 btn-subtle" onclick="exportDiagnostics()"><span class="btn-skew-content">🩺 Export Logs</span></button>
+              <button class="btn-166 btn-subtle" onclick="checkForUpdates()"><span class="btn-skew-content">🔄 Check for Updates</span></button>
+            </div>
+            <div id="app-update-status" style="font-size:12px; color:var(--text-muted); line-height:1.6;"></div>
           </div>
         </div>
       </section>
@@ -2139,6 +2179,7 @@
         refreshLibrary();
       } else if (tabId === 'settings') {
         loadAppSettings();
+        refreshSystemStatus();
       }
     }
 
@@ -2245,6 +2286,10 @@
           fillStyle = 'width: 0%;';
           progressText = `<div style="font-size:11px; color:var(--text-dim); white-space:nowrap;">Queued...</div>`;
           speedCell = `<td style="color:var(--text-dim); white-space:nowrap;">Waiting</td>`;
+        } else if (t.status === 'paused') {
+          fillStyle = `width: ${t.progress}%; background: var(--accent-gold); opacity:0.75;`;
+          progressText = `<div style="font-size:11px; color:var(--accent-gold); font-weight:700; white-space:nowrap;">Paused • ${t.progress}%</div>`;
+          speedCell = `<td style="color:var(--accent-gold); white-space:nowrap;">Paused</td>`;
         }
 
         const safeFileArg = escapeHtml(t.filename).replace(/'/g, "\\'");
@@ -2279,6 +2324,18 @@
                      ${!t.filename.startsWith('🔐') ? `<button class="btn-icon-action" title="Move to Encrypted Vault" onclick="encryptTransferToVault('${safeFileArg}')">🔐</button>` : ''}`
                   : ''
                 }
+                ${(t.status === 'downloading' || t.status === 'muxing')
+                  ? `<button class="btn-icon-action" title="Pause" onclick="pauseTransfer('${escapeHtml(t.taskId)}')">⏸</button>`
+                  : ''
+                }
+                ${t.status === 'paused'
+                  ? `<button class="btn-icon-action" title="Resume" onclick="resumeTransfer('${escapeHtml(t.taskId)}')">▶</button>`
+                  : ''
+                }
+                ${(t.status === 'failed' || t.status === 'cancelled')
+                  ? `<button class="btn-icon-action" title="Retry" onclick="retryTransfer('${escapeHtml(t.taskId)}')">↻</button>`
+                  : ''
+                }
                 <button class="btn-icon-action" title="${activeStates.includes(t.status) ? 'Cancel & Remove' : 'Remove'}" onclick="removeTransfer('${escapeHtml(t.taskId)}')">✕</button>
               </div>
             </td>
@@ -2291,6 +2348,7 @@
         if (t.status === 'complete') statusHtml = `<span style="color:var(--accent-green); font-weight:700;">● Finished</span>`;
         else if (t.status === 'muxing') statusHtml = `<span style="color:var(--accent-gold); font-weight:700;">● Muxing FFmpeg</span>`;
         else if (t.status === 'queued') statusHtml = `<span style="color:var(--text-muted); font-weight:700;">● Queued</span>`;
+        else if (t.status === 'paused') statusHtml = `<span style="color:var(--accent-gold); font-weight:700;">● Paused</span>`;
         else if (t.status === 'failed' || t.status === 'cancelled') statusHtml = `<span style="color:var(--accent-rose); font-weight:700;">● ${t.status === 'cancelled' ? 'Cancelled' : 'Failed'}</span>`;
 
         const safeFileArg = escapeHtml(t.filename).replace(/'/g, "\\'");
@@ -2338,6 +2396,68 @@
       }
       transferQueue = [];
       renderTransfers();
+    }
+
+    function setLocalStatus(taskId, status) {
+      const task = transferQueue.find(t => t.taskId === taskId);
+      if (task) task.status = status;
+      renderTransfers();
+    }
+
+    async function pauseTransfer(taskId) {
+      try {
+        await invoke('pause_download', { taskId });
+        setLocalStatus(taskId, 'paused');
+        showToast('Paused');
+      } catch (e) {
+        showToast('Could not pause: ' + e, true);
+      }
+    }
+
+    async function resumeTransfer(taskId) {
+      try {
+        await invoke('resume_download', { taskId });
+        setLocalStatus(taskId, 'queued');
+        showToast('Resuming...');
+      } catch (e) {
+        showToast('Could not resume: ' + e, true);
+      }
+    }
+
+    async function retryTransfer(taskId) {
+      try {
+        await invoke('retry_download', { taskId });
+        setLocalStatus(taskId, 'queued');
+        showToast('Retrying...');
+      } catch (e) {
+        showToast('Could not retry: ' + e, true);
+      }
+    }
+
+    async function pauseAllTransfers() {
+      try {
+        await invoke('pause_all_downloads');
+        transferQueue.forEach(t => {
+          if (['queued', 'downloading', 'muxing'].includes(t.status)) t.status = 'paused';
+        });
+        renderTransfers();
+        showToast('All transfers paused');
+      } catch (e) {
+        showToast('Could not pause all: ' + e, true);
+      }
+    }
+
+    async function resumeAllTransfers() {
+      try {
+        await invoke('resume_all_downloads');
+        transferQueue.forEach(t => {
+          if (t.status === 'paused') t.status = 'queued';
+        });
+        renderTransfers();
+        showToast('Resuming queue...');
+      } catch (e) {
+        showToast('Could not resume all: ' + e, true);
+      }
     }
 
     async function pasteClipboard() {
@@ -3029,10 +3149,139 @@
           if (tap) tap.checked = Boolean(s.auto_paste);
           if (oes) oes.checked = Boolean(s.default_embed_subs);
           if (oet) oet.checked = Boolean(s.default_embed_thumb);
+
+          if (typeof s.vault_auto_lock_mins === 'number') {
+            vaultAutoLockMins = s.vault_auto_lock_mins;
+            const al = document.getElementById('vault-auto-lock');
+            if (al) al.value = String(vaultAutoLockMins);
+          }
         }
       } catch (err) {
         console.warn('loadAppSettings:', err);
       }
+    }
+
+    async function refreshSystemStatus() {
+      const tools = document.getElementById('system-tools-status');
+      const disk = document.getElementById('system-disk-status');
+      if (!window.__TAURI__) return;
+      if (tools) tools.innerText = 'Checking bundled tools…';
+      try {
+        const st = await invoke('check_system_tools');
+        if (tools) {
+          const mark = ok => (ok ? '✅' : '❌');
+          tools.innerHTML = [
+            `${mark(st.ytdlp_found)} yt-dlp — ${escapeHtml(st.ytdlp_version)}`,
+            `${mark(st.ffmpeg_found)} ffmpeg — ${escapeHtml(st.ffmpeg_version)}`,
+            `${mark(st.ffprobe_found)} ffprobe — ${escapeHtml(st.ffprobe_version)}`
+          ].join('<br>');
+        }
+      } catch (e) {
+        if (tools) tools.innerText = 'Could not read tool versions: ' + e;
+      }
+      try {
+        const d = await invoke('get_disk_space');
+        if (disk) {
+          disk.innerText = d
+            ? `Free space on the download drive: ${formatBytes(d.free_bytes)} of ${formatBytes(d.total_bytes)}`
+            : '';
+        }
+      } catch (_) {}
+    }
+
+    async function runYtdlpUpdate() {
+      showToast('Updating yt-dlp…');
+      try {
+        const r = await invoke('update_ytdlp');
+        showToast(r.updated ? `yt-dlp updated to ${r.version}` : `yt-dlp ${r.version} is up to date`);
+        refreshSystemStatus();
+      } catch (e) {
+        showToast('Update failed: ' + e, true);
+      }
+    }
+
+    async function exportDiagnostics() {
+      try {
+        const p = await invoke('export_logs');
+        if (p) showToast('Diagnostics written: ' + p);
+      } catch (e) {
+        showToast('Export failed: ' + e, true);
+      }
+    }
+
+    async function checkForUpdates() {
+      const el = document.getElementById('app-update-status');
+      try {
+        const r = await invoke('check_app_update');
+        if (el) el.innerText = r.message || '';
+        showToast(r.update_available ? `Update ${r.latest_version} available` : 'No update available');
+      } catch (e) {
+        showToast('Update check failed: ' + e, true);
+      }
+    }
+
+    async function importUrlsFromFile() {
+      if (!window.__TAURI__) return;
+      let urls = [];
+      try {
+        urls = await invoke('pick_urls_txt');
+      } catch (e) {
+        showToast('Could not read that file: ' + e, true);
+        return;
+      }
+      if (!urls || urls.length === 0) {
+        showToast('No links found in that file', true);
+        return;
+      }
+      if (urls.length > 60 && !confirm(`${urls.length} links found. Queue all of them?`)) return;
+
+      switchTab('downloader');
+      showToast(`Adding ${urls.length} link(s) to the queue…`);
+
+      let queued = 0;
+      let skipped = 0;
+      for (const u of urls) {
+        try {
+          const info = await invoke('extract_info', { url: u });
+          if (!info || info.is_playlist) {
+            skipped += 1;
+            continue;
+          }
+
+          const withHeight = (info.formats || []).filter(f => f && f.height);
+          withHeight.sort((a, b) => (b.height || 0) - (a.height || 0));
+          const best = withHeight[0];
+          const height = best ? best.height : 0;
+          const qualityLabel = height >= 2160 ? `${height}p 4K`
+            : height >= 1440 ? `${height}p 2K`
+            : height ? `${height}p` : 'Best';
+          const title = info.title || 'SILK';
+
+          await queueBackendDownload({
+            url: u,
+            formatId: 'bestvideo+bestaudio/best',
+            mediaUrl: null,
+            filename: `${title}_${qualityLabel}.mp4`,
+            title,
+            platform: info.platform,
+            qualityLabel,
+            ext: 'mp4',
+            estSize: '',
+            isAudio: false,
+            clipStart: null,
+            clipEnd: null,
+            embedSubs: Boolean(appSettings.default_embed_subs),
+            embedThumbnail: Boolean(appSettings.default_embed_thumb),
+            saveToVault: false
+          });
+          queued += 1;
+        } catch (e) {
+          console.warn('batch item failed', u, e);
+          skipped += 1;
+        }
+      }
+
+      showToast(`Queued ${queued} download(s)${skipped ? `, skipped ${skipped}` : ''}`);
     }
 
     async function browseDownloadFolder() {
@@ -3050,6 +3299,9 @@
     async function saveAppSettings() {
       if (!window.__TAURI__) return;
       const next = {
+        // Spread first: AppSettings defaults every omitted field, so sending only the
+        // five visible controls silently reset proxy, retries, concurrency and auto-lock.
+        ...appSettings,
         download_dir: document.getElementById('setting-download-dir').value.trim(),
         naming_preset: document.getElementById('setting-naming-preset').value,
         auto_paste: Boolean(document.getElementById('setting-auto-paste').checked),
@@ -3248,10 +3500,10 @@
         return;
       }
 
-      let entries = [];
+      let result = { entries: [] };
       try {
         if (window.__TAURI__) {
-          entries = await invoke('unlock_vault', { pin: pin.value });
+          result = await invoke('unlock_vault', { pin: pin.value });
         }
       } catch (err) {
         pin.style.borderColor = '#f43f5e';
@@ -3280,10 +3532,52 @@
       document.getElementById('vault-stat-unlocked').innerText = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       document.getElementById('vault-stat-engine').innerText = 'Unlocked';
 
-      renderVaultEntries(entries);
+      // `unlock_vault` returns { entries, recovery_key, migrated_legacy }; passing the
+      // whole object here made an unlocked vault with contents look empty.
+      renderVaultEntries(result.entries || []);
+      markVaultUnlocked();
+
+      if (result.recovery_key) {
+        showRecoveryKeyDialog(result.recovery_key);
+      } else if (result.migrated_legacy) {
+        showToast('Legacy vault upgraded to the new key format');
+      }
     }
 
-    function lockVault() {
+    let vaultUnlocked = false;
+    let vaultAutoLockTimer = null;
+    let vaultAutoLockMins = 5;
+
+    function markVaultUnlocked() {
+      vaultUnlocked = true;
+      const sel = document.getElementById('vault-auto-lock');
+      if (sel) sel.value = String(vaultAutoLockMins);
+      resetVaultAutoLock();
+    }
+
+    function resetVaultAutoLock() {
+      if (vaultAutoLockTimer) clearTimeout(vaultAutoLockTimer);
+      vaultAutoLockTimer = null;
+      if (!vaultUnlocked || vaultAutoLockMins <= 0) return;
+      vaultAutoLockTimer = setTimeout(() => {
+        if (vaultUnlocked) {
+          lockVault();
+          showToast('Vault locked automatically after inactivity');
+        }
+      }, vaultAutoLockMins * 60000);
+    }
+
+    async function lockVault() {
+      // Locking must reach the backend: hiding the panel alone leaves the master key in
+      // memory, so every IPC call could still decrypt the vault.
+      if (window.__TAURI__) {
+        try { await invoke('lock_vault'); } catch (e) { console.warn('lock_vault:', e); }
+      }
+
+      vaultUnlocked = false;
+      if (vaultAutoLockTimer) clearTimeout(vaultAutoLockTimer);
+      vaultAutoLockTimer = null;
+
       document.getElementById('vault-unlocked-view').style.display = 'none';
       document.getElementById('vault-locked-view').style.display = 'grid';
 
@@ -3300,8 +3594,157 @@
         dot.style.boxShadow = '';
       }
       if (text) text.innerText = 'Vault Locked';
-      document.getElementById('vault-stat-engine').innerText = 'Locked';
+      const engine = document.getElementById('vault-stat-engine');
+      if (engine) engine.innerText = 'Locked';
+      const pin = document.getElementById('vault-pin');
+      if (pin) pin.value = '';
     }
+
+    function toggleRecoveryPanel() {
+      const p = document.getElementById('vault-recovery-panel');
+      if (!p) return;
+      p.style.display = p.style.display === 'none' ? 'block' : 'none';
+    }
+
+    async function recoverVault() {
+      const key = document.getElementById('vault-recovery-key');
+      const np = document.getElementById('vault-recovery-newpin');
+      if (!key || !np) return;
+      if (!key.value.trim() || np.value.length !== 6) {
+        showToast('Enter the recovery key and a new 6-digit PIN', true);
+        return;
+      }
+      try {
+        const entries = await invoke('recover_vault', {
+          recoveryKey: key.value.trim(),
+          newPin: np.value
+        });
+        key.value = '';
+        np.value = '';
+        showToast('Access restored — vault unlocked');
+        document.getElementById('vault-locked-view').style.display = 'none';
+        document.getElementById('vault-unlocked-view').style.display = 'block';
+        const text = document.getElementById('vault-status-text');
+        if (text) text.innerText = 'Vault Unlocked';
+        renderVaultEntries(entries || []);
+        markVaultUnlocked();
+      } catch (e) {
+        showToast('Recovery failed: ' + e, true);
+      }
+    }
+
+    async function changeVaultPin() {
+      const oldPin = prompt('Current 6-digit PIN (this keeps your files readable):');
+      if (oldPin === null) return;
+      const newPin = prompt('New 6-digit PIN:');
+      if (newPin === null) return;
+      if (!/^\d{6}$/.test(newPin)) {
+        showToast('New PIN must be exactly 6 digits', true);
+        return;
+      }
+      try {
+        await invoke('change_vault_pin', { oldPin, newPin });
+        showToast('Master PIN changed');
+      } catch (e) {
+        showToast('Could not change PIN: ' + e, true);
+      }
+    }
+
+    async function exportVaultBackup() {
+      try {
+        const res = await invoke('export_vault_backup');
+        if (res) showToast('Vault backup written: ' + res);
+      } catch (e) {
+        showToast('Backup failed: ' + e, true);
+      }
+    }
+
+    async function importVaultBackup() {
+      try {
+        const n = await invoke('import_vault_backup');
+        showToast(`Restored ${n} file(s) from backup`);
+        const entries = await invoke('get_vault_entries');
+        renderVaultEntries(entries || []);
+      } catch (e) {
+        showToast('Restore failed: ' + e, true);
+      }
+    }
+
+    function showRecoveryKeyDialog(key) {
+      const existing = document.getElementById('recovery-key-overlay');
+      if (existing) existing.remove();
+
+      const overlay = document.createElement('div');
+      overlay.id = 'recovery-key-overlay';
+      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,0.82);backdrop-filter:blur(6px);z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;';
+      overlay.innerHTML = `
+        <div style="max-width:520px;width:100%;background:var(--bg-surface);border:1px solid rgba(16,185,129,0.4);border-radius:18px;padding:26px;">
+          <div style="font-size:18px;font-weight:800;color:#f8fafc;margin-bottom:8px;">Save your recovery key</div>
+          <div style="font-size:12.5px;color:var(--text-muted);line-height:1.6;margin-bottom:16px;">
+            This is the only way back in if you forget your PIN. It is shown once and never stored in readable form.
+          </div>
+          <input readonly value="${escapeHtml(key)}" style="width:100%;box-sizing:border-box;font-family:ui-monospace,monospace;font-size:14px;letter-spacing:1px;padding:12px;border-radius:10px;border:1px solid var(--border-subtle);background:rgba(2,6,23,0.6);color:#34d399;text-align:center;margin-bottom:14px;">
+          <div style="display:flex;gap:10px;">
+            <button class="btn-166 btn-subtle" style="flex:1;" id="recovery-copy-btn"><span class="btn-skew-content">Copy</span></button>
+            <button class="btn-166" style="--bg_166:#10b981;flex:1;" id="recovery-done-btn"><span class="btn-skew-content">I saved it</span></button>
+          </div>
+        </div>`;
+      document.body.appendChild(overlay);
+
+      document.getElementById('recovery-copy-btn').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(key);
+          showToast('Recovery key copied');
+        } catch (_) {
+          showToast('Copy failed — select the text manually', true);
+        }
+      };
+      document.getElementById('recovery-done-btn').onclick = () => overlay.remove();
+    }
+
+    async function setVaultAutoLock(value) {
+      vaultAutoLockMins = parseInt(value, 10) || 0;
+      if (window.__TAURI__) {
+        try {
+          await invoke('save_settings', {
+            newSettings: { ...appSettings, vault_auto_lock_mins: vaultAutoLockMins }
+          });
+        } catch (_) {}
+      }
+      resetVaultAutoLock();
+      showToast(vaultAutoLockMins === 0 ? 'Auto-lock disabled' : `Auto-lock set to ${vaultAutoLockMins} min`);
+    }
+
+    // Any real interaction restarts the vault idle countdown.
+    ['pointerdown', 'keydown'].forEach(evt => {
+      document.addEventListener(evt, () => {
+        if (vaultUnlocked) resetVaultAutoLock();
+      }, { passive: true });
+    });
+
+    // Deep links: silksave://download?url=... — delivered at startup and by the
+    // single-instance plugin when the app is already running.
+    async function handleDeepLink(url) {
+      if (!url) return;
+      switchTab('downloader');
+      const el = document.getElementById('desktop-url-input');
+      if (el) el.value = url;
+      try {
+        await analyzeUrl();
+      } catch (_) {}
+    }
+
+    if (tauriListen) {
+      tauriListen('deep-link-url', (ev) => { handleDeepLink(ev.payload); });
+    }
+
+    (async () => {
+      if (!window.__TAURI__) return;
+      try {
+        const pending = await invoke('get_pending_deep_link');
+        if (pending) handleDeepLink(pending);
+      } catch (_) {}
+    })();
 
 </script>
 </body>

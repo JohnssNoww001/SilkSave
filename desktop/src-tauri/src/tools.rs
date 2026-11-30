@@ -627,6 +627,22 @@ pub async fn resolve_hls_variants(
     variants
 }
 
+/// Read at most `cap` bytes of a response body.
+///
+/// Pages can be arbitrarily large; `resp.text()` would buffer the whole thing and can
+/// exhaust memory on a hostile or runaway response.
+async fn read_body_capped(mut resp: reqwest::Response, cap: usize) -> String {
+    let mut buf: Vec<u8> = Vec::with_capacity(64 * 1024);
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        buf.extend_from_slice(&chunk);
+        if buf.len() >= cap {
+            buf.truncate(cap);
+            break;
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 pub async fn sniff_page_streams(client: &reqwest::Client, url: &str) -> Result<Vec<SniffedStream>, String> {
     let mut results = Vec::new();
     let mut seen = HashSet::new();
@@ -649,7 +665,8 @@ pub async fn sniff_page_streams(client: &reqwest::Client, url: &str) -> Result<V
         .send()
         .await
     {
-        if let Ok(html) = resp.text().await {
+        {
+            let html = read_body_capped(resp, 8 * 1024 * 1024).await;
             let re = Regex::new(
                 r#"https?://[^\s"'<>\\]+?\.(?:m3u8|mpd|mp4|webm|mp3|m4a)(?:\?[^\s"'<>\\]*)?"#,
             )

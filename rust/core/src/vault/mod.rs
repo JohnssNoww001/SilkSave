@@ -136,6 +136,17 @@ fn chunk_aad(index: u64) -> [u8; 8] {
     index.to_le_bytes()
 }
 
+/// Move `tmp` onto `dest`, replacing it if present.
+///
+/// `fs::rename` fails when the destination already exists on Windows, which would make
+/// "export decrypted copy" fail whenever the user picked an existing file.
+fn atomic_replace(tmp: &Path, dest: &Path) -> Result<()> {
+    if dest.exists() {
+        fs::remove_file(dest).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+    }
+    fs::rename(tmp, dest).map_err(|e| SnapSaveError::Vault(e.to_string()))
+}
+
 /// Encrypt `source_path` into `dest_path` with an explicit key, writing the current
 /// (v3) container format. Used by first-run creation, legacy migration and re-keying.
 pub fn encrypt_file_with_key(
@@ -202,10 +213,7 @@ pub fn encrypt_file_with_key(
         .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
     drop(writer);
 
-    fs::rename(&tmp_path, dest_path).map_err(|e| {
-        let _ = fs::remove_file(&tmp_path);
-        SnapSaveError::Vault(e.to_string())
-    })?;
+    atomic_replace(&tmp_path, dest_path)?;
     Ok(())
 }
 
@@ -319,10 +327,7 @@ pub fn decrypt_file_with_key(
         .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
     drop(writer);
 
-    fs::rename(&tmp_path, dest_path).map_err(|e| {
-        let _ = fs::remove_file(&tmp_path);
-        SnapSaveError::Vault(e.to_string())
-    })?;
+    atomic_replace(&tmp_path, dest_path)?;
     Ok(())
 }
 
