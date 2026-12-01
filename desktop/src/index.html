@@ -958,6 +958,21 @@
       white-space: nowrap;
     }
 
+    /* Sniffer input row: the two buttons share the URL pill's 12px rounded shape.
+       Only the geometry changes — the sweep and beam animations are untouched. */
+    .sniffer-input-row .btn-166 {
+      transform: none;
+      border-radius: 12px;
+    }
+
+    .sniffer-input-row .btn-166 .btn-skew-content {
+      transform: none;
+    }
+
+    .sniffer-input-row .btn-112 {
+      border-radius: 12px;
+    }
+
     .btn-166::before {
       content: '';
       position: absolute;
@@ -1954,7 +1969,7 @@
           <button class="btn-166 btn-subtle" onclick="clearSniffedStreams()"><span class="btn-skew-content">🗑 Clear List</span></button>
         </div>
         <div style="background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:14px; padding:20px;">
-          <div style="display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap;">
+          <div class="sniffer-input-row" style="display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap;">
             <div class="desktop-url-input-wrap">
               <span class="url-icon-tag">🔗</span>
               <input type="text" id="sniffer-url-input" class="desktop-url-input" style="height:42px;" placeholder="Enter webpage URL to scan or open interactive browser sniffer..." onkeydown="if(event.key==='Enter') scanStreams()">
