@@ -1,10 +1,15 @@
 package com.snapsave.app
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -48,7 +53,11 @@ import androidx.fragment.app.FragmentActivity
 
 class MainActivity : FragmentActivity() {
 
-    private var sharedUrl: String? = null
+    // Observable so a share received while the app is running recomposes the UI.
+    private val sharedUrlState = mutableStateOf<String?>(null)
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +65,7 @@ class MainActivity : FragmentActivity() {
 
         // Handle share intent
         handleIntent(intent)
+        requestNotificationPermission()
 
         setContent {
             SnapSaveTheme {
@@ -63,7 +73,7 @@ class MainActivity : FragmentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainScreen(sharedUrl = sharedUrl)
+                    MainScreen(sharedUrl = sharedUrlState.value)
                 }
             }
         }
@@ -75,8 +85,29 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            sharedUrl = intent.getStringExtra(Intent.EXTRA_TEXT)
+        val candidates: List<String> = when (intent?.action) {
+            Intent.ACTION_SEND ->
+                listOfNotNull(intent.getStringExtra(Intent.EXTRA_TEXT))
+            Intent.ACTION_SEND_MULTIPLE ->
+                intent.getStringArrayListExtra(Intent.EXTRA_TEXT) ?: emptyList()
+            else -> emptyList()
+        }
+
+        // Only accept things that look like links; gallery apps share plain text captions.
+        val firstUrl = candidates.firstOrNull {
+            it.trim().startsWith("http://") || it.trim().startsWith("https://")
+        }
+        if (firstUrl != null) {
+            sharedUrlState.value = firstUrl.trim()
+        }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -40,6 +41,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.snapsave.app.services.RustBridge
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -65,40 +68,51 @@ fun DownloadsScreen(
     var selectedTopTab by remember { mutableIntStateOf(0) } // 0: Downloads, 1: Phone, 2: Vault
     var selectedFilter by remember { mutableStateOf("All") } // "All", "Video", "Audio", "Photo"
 
-    // Mock/live downloads list
-    val downloads = remember {
-        mutableStateListOf(
+    // Live downloads: engine history merged with in-flight progress, refreshed once a
+    // second while the screen is visible.
+    val downloads = remember { mutableStateListOf<DownloadItemUi>() }
+
+    suspend fun refreshDownloads() {
+        val rows = RustBridge.downloadsSnapshot()
+        val items = rows.map { r ->
+            val total = r.totalBytes ?: r.fileSize
+            val progress = when {
+                r.status == "Completed" -> 1f
+                total != null && total > 0 -> (r.downloadedBytes.toFloat() / total).coerceIn(0f, 1f)
+                else -> 0f
+            }
             DownloadItemUi(
-                id = "1",
-                title = "Amazing Travel Drone Reel 4K",
-                mediaType = "Video",
-                quality = "720p HD",
-                filePath = "/storage/emulated/0/Movies/SnapSave/drone_reel.mp4",
-                fileSizeFormatted = "24.5 MB",
-                downloadedBytes = 25690112L,
-                totalBytes = 25690112L,
-                progress = 1f,
-                speedFormatted = "",
-                status = "Completed",
-                thumbnail = "https://picsum.photos/200/200?random=1",
-                date = "Today"
-            ),
-            DownloadItemUi(
-                id = "2",
-                title = "Trending Dance Track Original Audio",
-                mediaType = "Audio",
-                quality = "128kbps",
-                filePath = "/storage/emulated/0/Music/SnapSave/dance_audio.m4a",
-                fileSizeFormatted = "3.8 MB",
-                downloadedBytes = 3984588L,
-                totalBytes = 3984588L,
-                progress = 1f,
-                speedFormatted = "",
-                status = "Completed",
-                thumbnail = "https://picsum.photos/200/200?random=2",
-                date = "Yesterday"
+                id = r.id,
+                title = r.title,
+                mediaType = r.mediaType,
+                quality = r.quality,
+                filePath = r.filePath,
+                fileSizeFormatted = RustBridge.formatBytes(total),
+                downloadedBytes = r.downloadedBytes,
+                totalBytes = total,
+                progress = progress,
+                speedFormatted = if (r.status == "Downloading") RustBridge.formatSpeed(r.speedBps) else "",
+                status = when (r.status) {
+                    "Downloading" -> "Downloading"
+                    "Completed" -> "Completed"
+                    "Paused" -> "Paused"
+                    "Failed" -> "Failed"
+                    "Cancelled" -> "Cancelled"
+                    else -> "Queued"
+                },
+                thumbnail = null,
+                date = RustBridge.formatDate(r.createdAt)
             )
-        )
+        }
+        downloads.clear()
+        downloads.addAll(items)
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            refreshDownloads()
+            delay(1000)
+        }
     }
 
     Column(
@@ -223,18 +237,46 @@ fun DownloadsScreen(
                             }
                         },
                         onPauseResumeClick = {
-                            // Toggle status
+                            when (item.status) {
+                                "Paused" -> {
+                                    RustBridge.resumeDownload(item.id)
+                                    Toast.makeText(context, "Resumed", Toast.LENGTH_SHORT).show()
+                                }
+                                "Downloading" -> {
+                                    RustBridge.pauseDownload(item.id)
+                                    Toast.makeText(context, "Paused", Toast.LENGTH_SHORT).show()
+                                }
+                                "Queued" -> {
+                                    RustBridge.resumeDownload(item.id)
+                                    Toast.makeText(context, "Started", Toast.LENGTH_SHORT).show()
+                                }
+                                else -> Toast.makeText(context, "Nothing to resume", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         onShareClick = {
                             shareFile(context, item.filePath)
                         },
                         onDeleteClick = {
-                            downloads.remove(item)
+                            RustBridge.deleteDownload(item.id)
+                            item.filePath?.let { p -> File(p).delete() }
                             Toast.makeText(context, "Deleted", Toast.LENGTH_SHORT).show()
                         },
                         onMoveToVaultClick = {
-                            downloads.remove(item)
-                            Toast.makeText(context, "Moved to Private Vault", Toast.LENGTH_SHORT).show()
+                            val path = item.filePath
+                            if (path == null || !File(path).exists()) {
+                                Toast.makeText(context, "File is no longer available", Toast.LENGTH_SHORT).show()
+                            } else {
+                                scope.launch {
+                                    val result = RustBridge.addToVault(path, item.mediaType == "Audio")
+                                    result.onSuccess {
+                                        RustBridge.deleteDownload(item.id)
+                                        File(path).delete()
+                                        Toast.makeText(context, "Moved to Private Vault", Toast.LENGTH_SHORT).show()
+                                    }.onFailure { e ->
+                                        Toast.makeText(context, "Vault failed: ${e.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
                         }
                     )
                 }

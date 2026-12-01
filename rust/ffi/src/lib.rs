@@ -438,6 +438,43 @@ impl SnapSaveEngine {
         Ok(id)
     }
 
+    /// Start a download and record it in history so the Status/Downloads screens can
+    /// show it.
+    ///
+    /// The engine mints the id, so the row is inserted *after* the transfer is queued;
+    /// progress updates that arrive before the insert are harmless no-ops.
+    pub fn start_download_tracked(
+        &self,
+        url: String,
+        output_path: String,
+        title: String,
+        quality: String,
+        is_audio: bool,
+    ) -> std::result::Result<String, FfiSnapSaveError> {
+        let id = self.start_download(url.clone(), output_path.clone())?;
+
+        let (platform, cleaned_url) = detect_platform(&url);
+        let record = DownloadRecord {
+            id: id.clone(),
+            url: cleaned_url,
+            title,
+            platform,
+            media_type: if is_audio { MediaType::Audio } else { MediaType::Video },
+            quality,
+            file_path: Some(output_path),
+            file_size: None,
+            downloaded_bytes: 0,
+            status: DownloadStatus::Queued,
+            thumbnail: None,
+            created_at: chrono::Utc::now(),
+            completed_at: None,
+            is_vault: false,
+        };
+        self.db.insert_download(&record).map_err(FfiSnapSaveError::from)?;
+
+        Ok(id)
+    }
+
     pub fn pause_download(&self, id: String) -> std::result::Result<(), FfiSnapSaveError> {
         self.runtime
             .block_on(self.download_engine.pause_download(&id))

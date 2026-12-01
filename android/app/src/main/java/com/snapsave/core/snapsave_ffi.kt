@@ -765,6 +765,8 @@ internal open class UniffiVTableCallbackInterfaceFfiDownloadProgressListener(
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -797,6 +799,8 @@ fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_resume_download(
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_set_progress_listener(
 ): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download_tracked(
 ): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_add(
 ): Short
@@ -883,6 +887,8 @@ fun uniffi_snapsave_ffi_fn_method_snapsaveengine_resume_download(`ptr`: Pointer,
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_set_progress_listener(`ptr`: Pointer,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_start_download(`ptr`: Pointer,`url`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_start_download_tracked(`ptr`: Pointer,`url`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`quality`: RustBuffer.ByValue,`isAudio`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_add(`ptr`: Pointer,`sourcePath`: RustBuffer.ByValue,`mediaType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1045,6 +1051,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download() != 12250.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download_tracked() != 29647.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_add() != 49023.toShort()) {
@@ -1503,6 +1512,15 @@ public interface SnapSaveEngineInterface {
     
     fun `startDownload`(`url`: kotlin.String, `outputPath`: kotlin.String): kotlin.String
     
+    /**
+     * Start a download and record it in history so the Status/Downloads screens can
+     * show it.
+     *
+     * The engine mints the id, so the row is inserted *after* the transfer is queued;
+     * progress updates that arrive before the insert are harmless no-ops.
+     */
+    fun `startDownloadTracked`(`url`: kotlin.String, `outputPath`: kotlin.String, `title`: kotlin.String, `quality`: kotlin.String, `isAudio`: kotlin.Boolean): kotlin.String
+    
     fun `vaultAdd`(`sourcePath`: kotlin.String, `mediaType`: FfiMediaType): FfiVaultEntry
     
     fun `vaultDecrypt`(`entryId`: kotlin.String, `outputPath`: kotlin.String)
@@ -1707,6 +1725,26 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
     uniffiRustCallWithError(FfiSnapSaveException) { _status ->
     UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_start_download(
         it, FfiConverterString.lower(`url`),FfiConverterString.lower(`outputPath`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Start a download and record it in history so the Status/Downloads screens can
+     * show it.
+     *
+     * The engine mints the id, so the row is inserted *after* the transfer is queued;
+     * progress updates that arrive before the insert are harmless no-ops.
+     */
+    @Throws(FfiSnapSaveException::class)override fun `startDownloadTracked`(`url`: kotlin.String, `outputPath`: kotlin.String, `title`: kotlin.String, `quality`: kotlin.String, `isAudio`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_start_download_tracked(
+        it, FfiConverterString.lower(`url`),FfiConverterString.lower(`outputPath`),FfiConverterString.lower(`title`),FfiConverterString.lower(`quality`),FfiConverterBoolean.lower(`isAudio`),_status)
 }
     }
     )
