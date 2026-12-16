@@ -11,7 +11,7 @@ jobs:
   test-core:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Download yt-dlp & FFmpeg binaries
         shell: pwsh
         run: |
@@ -33,7 +33,7 @@ jobs:
     needs: test-core
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Download yt-dlp & FFmpeg binaries
         shell: pwsh
         run: |
@@ -56,7 +56,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cargo tauri build
       - name: Upload NSIS Installer Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: silk-save-windows-x64
           path: |
@@ -72,7 +72,7 @@ jobs:
       contents: write
     steps:
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           name: silk-save-windows-x64
           path: dist
