@@ -12,16 +12,39 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Download yt-dlp & FFmpeg binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop/src-tauri/bin | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "desktop/src-tauri/bin/yt-dlp.exe"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "ffmpeg.zip"
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg-tmp" -Force
+          $binDir = Get-ChildItem -Path "ffmpeg-tmp" -Recurse -Directory -Filter "bin" | Select-Object -First 1
+          Copy-Item "$($binDir.FullName)\ffmpeg.exe" "desktop/src-tauri/bin/ffmpeg.exe" -Force
+          Copy-Item "$($binDir.FullName)\ffprobe.exe" "desktop/src-tauri/bin/ffprobe.exe" -Force
+          Remove-Item -Recurse -Force "ffmpeg.zip", "ffmpeg-tmp"
+          echo "$PWD\desktop\src-tauri\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
       - name: Run snapsave-core unit tests
-        run: cargo test --manifest-path rust/core/Cargo.toml
+        run: cargo test --manifest-path rust/Cargo.toml -p snapsave-core
 
   build-desktop:
     needs: test-core
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Download yt-dlp & FFmpeg binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop/src-tauri/bin | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "desktop/src-tauri/bin/yt-dlp.exe"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "ffmpeg.zip"
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg-tmp" -Force
+          $binDir = Get-ChildItem -Path "ffmpeg-tmp" -Recurse -Directory -Filter "bin" | Select-Object -First 1
+          Copy-Item "$($binDir.FullName)\ffmpeg.exe" "desktop/src-tauri/bin/ffmpeg.exe" -Force
+          Copy-Item "$($binDir.FullName)\ffprobe.exe" "desktop/src-tauri/bin/ffprobe.exe" -Force
+          Remove-Item -Recurse -Force "ffmpeg.zip", "ffmpeg-tmp"
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
       - name: Install Tauri CLI
@@ -39,6 +62,7 @@ jobs:
           path: |
             desktop/src-tauri/target/release/snapsave-desktop.exe
             desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            desktop/src-tauri/target/release/bundle/nsis/*.sig
 
   publish-release:
     needs: build-desktop
@@ -52,8 +76,38 @@ jobs:
         with:
           name: silk-save-windows-x64
           path: dist
+      - name: Generate latest.json updater manifest
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          SETUP_FILE=$(find dist -maxdepth 3 -name '*-setup.exe' -printf '%f\n' | head -n 1)
+          SIG_FILE=$(find dist -maxdepth 3 -name '*-setup.exe.sig' | head -n 1)
+          SIGNATURE=""
+          if [ -n "$SIG_FILE" ] && [ -f "$SIG_FILE" ]; then
+            SIGNATURE=$(cat "$SIG_FILE")
+          fi
+          PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          cat > dist/latest.json <<EOF
+          {
+            "version": "${VERSION}",
+            "notes": "Silk Save ${TAG} release",
+            "pub_date": "${PUB_DATE}",
+            "platforms": {
+              "windows-x86_64": {
+                "signature": "${SIGNATURE}",
+                "url": "https://github.com/${{ github.repository }}/releases/download/${TAG}/${SETUP_FILE}"
+              }
+            }
+          }
+          EOF
+          # Flatten files into dist/ for clean release upload
+          find dist -mindepth 2 -type f -exec mv -t dist/ {} +
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: dist/**/*
+          files: |
+            dist/*-setup.exe
+            dist/snapsave-desktop.exe
+            dist/latest.json
