@@ -284,10 +284,29 @@ pub fn parse_silksave_protocol_url(raw: &str) -> Option<String> {
         return None;
     }
     if let Ok(parsed) = url::Url::parse(trimmed) {
+        let mut target_url: Option<String> = None;
+        let mut quality: Option<String> = None;
+        let mut audio_only = false;
         for (k, v) in parsed.query_pairs() {
-            if k == "url" && !v.trim().is_empty() {
-                return Some(v.into_owned());
+            match k.as_ref() {
+                "url" if !v.trim().is_empty() => target_url = Some(v.into_owned()),
+                "quality" if !v.trim().is_empty() => quality = Some(v.into_owned()),
+                "audioOnly" => audio_only = v == "1" || v.eq_ignore_ascii_case("true"),
+                _ => {}
             }
+        }
+        if let Some(u) = target_url {
+            if quality.is_some() || audio_only {
+                return Some(
+                    serde_json::json!({
+                        "url": u,
+                        "quality": quality.unwrap_or_default(),
+                        "audioOnly": audio_only,
+                    })
+                    .to_string(),
+                );
+            }
+            return Some(u);
         }
     }
     let after_scheme = trimmed.trim_start_matches("silksave://").trim_start_matches("SILKSAVE://");

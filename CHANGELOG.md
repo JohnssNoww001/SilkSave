@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0 — 2026-12-16
+
+Open-source release with major desktop, core, and browser extension upgrades.
+
+### Added
+- **In-App Vault Media Previewer**: Decrypts Vault videos, audio, and images directly in memory (`Blob` URL) inside a modal player without writing plaintext to disk.
+- **Channel & Playlist Watchlist**: Subscribe to channels or playlists in SQLite and sync new uploads into the download queue with 1 click.
+- **Persistent Transfer Queue**: Queued, paused, and failed tasks are persisted in SQLite and automatically restored across app restarts.
+- **Custom Output Filename Template Builder**: Interactive token builder (`{title}`, `{resolution}`, `{platform}`, `{date}`, `{ext}`) with live preview in Settings.
+- **Visual Clip & Trim Scrubber**: Interactive dual-handle timeline scrubber in Media Inspector and Media Converter.
+- **Whisper / Embedded Subtitle Extraction (`.srt`)**: Extract embedded subtitle streams via FFmpeg or generate AI captions via local `whisper` CLI in Media Converter.
+- **Browser Extension 1-Click Quality Picker**: Choose `Inspect`, `Best Video`, `1080p MP4`, `720p MP4`, or `Audio MP3 320k` directly from the Chromium extension popup.
+- **GitHub Releases CI**: Automated release artifact publishing on `v*` tags and updated Tauri updater endpoint.
+
 ## 1.1.1 — 2026-12-08
 
 Desktop fixes and a UI pass on the two areas you circled.

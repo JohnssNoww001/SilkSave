@@ -494,13 +494,14 @@ async fn start_download(
         .and_then(|s| s.to_str())
         .unwrap_or(&display_title);
 
-    // The naming preset was exposed in Settings but never applied.
-    let naming_preset = settings::load_settings(&state.app_dir).naming_preset;
+    let app_settings = settings::load_settings(&state.app_dir);
+    let naming_preset = app_settings.naming_preset;
     let title_stem = sanitize_filename_stem(if display_title.trim().is_empty() {
         raw_stem
     } else {
         display_title.as_str()
     });
+    let plat_label = platform.clone().unwrap_or_else(|| detected_platform.to_string());
     let safe_stem = match naming_preset.as_str() {
         "title_only" => title_stem,
         "silk_timestamp" => format!(
@@ -508,6 +509,21 @@ async fn start_download(
             chrono::Utc::now().timestamp_millis(),
             title_stem
         ),
+        "custom" => {
+            let tpl = if app_settings.custom_filename_template.trim().is_empty() {
+                "{title}_{resolution}".to_string()
+            } else {
+                app_settings.custom_filename_template
+            };
+            let date_str = chrono::Utc::now().format("%Y-%m-%d").to_string();
+            let rendered = tpl
+                .replace("{title}", &title_stem)
+                .replace("{resolution}", &quality_str)
+                .replace("{platform}", &plat_label)
+                .replace("{date}", &date_str)
+                .replace("{ext}", expected_ext);
+            sanitize_filename_stem(&rendered)
+        }
         _ => sanitize_filename_stem(raw_stem),
     };
     let unique_stem = ensure_unique_stem(&downloads_dir, &safe_stem, expected_ext);
@@ -521,7 +537,7 @@ async fn start_download(
         filename: format!("{}.{}", unique_stem, expected_ext),
         resolved_stem: unique_stem,
         display_title: display_title.clone(),
-        platform_label: platform.unwrap_or_else(|| detected_platform.to_string()),
+        platform_label: plat_label,
         detected_platform,
         quality_str: quality_str.clone(),
         preferred_ext,
@@ -2476,6 +2492,239 @@ async fn get_pending_deep_link(state: State<'_, AppState>) -> CmdResult<Option<S
     Ok(state.pending_deep_link.lock().await.take())
 }
 
+#[derive(Serialize)]
+struct VaultPreviewPayload {
+    data_base64: String,
+    mime: String,
+    name: String,
+}
+
+#[tauri::command]
+async fn preview_vault_entry_in_memory(
+    id: String,
+    state: State<'_, AppState>,
+) -> CmdResult<VaultPreviewPayload> {
+    use base64::Engine as _;
+    let entries = state.vault_manager.list_entries().map_err(|e| e.to_string())?;
+    let entry = entries
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| "Vault entry not found".to_string())?;
+
+    if entry.file_size > 256 * 1024 * 1024 {
+        return Err("File exceeds 256 MB in-memory preview limit. Use Export or Open instead.".into());
+    }
+
+    let bytes = state
+        .vault_manager
+        .decrypt_to_bytes(&entry)
+        .map_err(|e| e.to_string())?;
+
+    let ext = Path::new(&entry.original_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let mime = match ext.as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "mov" => "video/quicktime",
+        "mp3" => "audio/mpeg",
+        "m4a" | "aac" => "audio/mp4",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "ogg" | "opus" => "audio/ogg",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => "application/octet-stream",
+    }
+    .to_string();
+
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(VaultPreviewPayload {
+        data_base64: b64,
+        mime,
+        name: entry.original_name,
+    })
+}
+
+#[tauri::command]
+fn save_queue_item(id: String, payload_json: String, state: State<'_, AppState>) -> CmdResult<()> {
+    state
+        .db
+        .upsert_queue_item(&id, &payload_json)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_saved_queue_item(id: String, state: State<'_, AppState>) -> CmdResult<()> {
+    state.db.remove_queue_item(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_saved_queue(state: State<'_, AppState>) -> CmdResult<()> {
+    state.db.clear_queue_items().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_saved_queue(state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    let rows = state.db.list_queue_items().map_err(|e| e.to_string())?;
+    Ok(rows.into_iter().map(|(_, json)| json).collect())
+}
+
+#[tauri::command]
+fn get_watchlist(state: State<'_, AppState>) -> CmdResult<Vec<snapsave_core::db::WatchlistEntry>> {
+    state.db.list_watchlist().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn add_watchlist_item(
+    url: String,
+    title: Option<String>,
+    quality: String,
+    is_audio: bool,
+    state: State<'_, AppState>,
+) -> CmdResult<snapsave_core::db::WatchlistEntry> {
+    let trimmed = url.trim().to_string();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return Err("Enter a valid http:// or https:// channel or playlist URL".into());
+    }
+    let resolved_title = match title.filter(|t| !t.trim().is_empty()) {
+        Some(t) => t,
+        None => {
+            if let Ok(pl) = extract_playlist(trimmed.clone(), state.clone()).await {
+                pl.title
+            } else {
+                trimmed.clone()
+            }
+        }
+    };
+    let entry = snapsave_core::db::WatchlistEntry {
+        id: uuid::Uuid::new_v4().to_string(),
+        url: trimmed,
+        title: resolved_title,
+        quality,
+        is_audio,
+        last_synced_at: None,
+        seen_urls: Vec::new(),
+        created_at: chrono::Utc::now().to_rfc3339(),
+    };
+    state.db.upsert_watchlist(&entry).map_err(|e| e.to_string())?;
+    Ok(entry)
+}
+
+#[tauri::command]
+fn remove_watchlist_item(id: String, state: State<'_, AppState>) -> CmdResult<()> {
+    state.db.delete_watchlist(&id).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+struct WatchlistSyncResult {
+    entry: snapsave_core::db::WatchlistEntry,
+    new_items: Vec<snapsave_core::models::PlaylistEntry>,
+}
+
+#[tauri::command]
+async fn sync_watchlist_item(
+    id: String,
+    state: State<'_, AppState>,
+) -> CmdResult<WatchlistSyncResult> {
+    let list = state.db.list_watchlist().map_err(|e| e.to_string())?;
+    let mut item = list
+        .into_iter()
+        .find(|w| w.id == id)
+        .ok_or_else(|| "Watchlist item not found".to_string())?;
+
+    let pl = extract_playlist(item.url.clone(), state.clone()).await?;
+    let seen_set: std::collections::HashSet<String> = item.seen_urls.iter().cloned().collect();
+    let mut new_items = Vec::new();
+    for entry in pl.entries {
+        if !seen_set.contains(&entry.url) {
+            item.seen_urls.push(entry.url.clone());
+            new_items.push(entry);
+        }
+    }
+    if item.title == item.url && !pl.title.trim().is_empty() {
+        item.title = pl.title;
+    }
+    item.last_synced_at = Some(chrono::Utc::now().to_rfc3339());
+    state.db.upsert_watchlist(&item).map_err(|e| e.to_string())?;
+    Ok(WatchlistSyncResult {
+        entry: item,
+        new_items,
+    })
+}
+
+#[tauri::command]
+async fn generate_subtitles(file_path: String, language: Option<String>) -> CmdResult<String> {
+    let src = PathBuf::from(&file_path);
+    if !src.exists() {
+        return Err("Source media file not found".into());
+    }
+    let parent = src
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let stem = src
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("subtitles");
+    let srt_out = parent.join(format!("{}.srt", stem));
+
+    // 1. Try local `whisper` CLI if installed on PATH
+    let mut whisper_cmd = tokio::process::Command::new("whisper");
+    whisper_cmd
+        .arg(&src)
+        .arg("--model")
+        .arg("base")
+        .arg("--output_format")
+        .arg("srt")
+        .arg("--output_dir")
+        .arg(&parent);
+    if let Some(lang) = language.filter(|l| !l.trim().is_empty() && l != "auto") {
+        whisper_cmd.arg("--language").arg(lang);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        whisper_cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    if let Ok(out) = whisper_cmd.output().await {
+        if out.status.success() && srt_out.exists() {
+            return Ok(srt_out.to_string_lossy().into_owned());
+        }
+    }
+
+    // 2. Fallback: extract embedded subtitle stream with bundled FFmpeg
+    let ffmpeg = snapsave_core::extractors::youtube::find_binary("ffmpeg");
+    let mut ff_cmd = tokio::process::Command::new(ffmpeg);
+    ff_cmd
+        .arg("-y")
+        .arg("-i")
+        .arg(&src)
+        .arg("-map")
+        .arg("0:s:0")
+        .arg(&srt_out);
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        ff_cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let ff_out = ff_cmd
+        .output()
+        .await
+        .map_err(|e| format!("Failed to run FFmpeg: {}", e))?;
+    if ff_out.status.success() && srt_out.exists() {
+        return Ok(srt_out.to_string_lossy().into_owned());
+    }
+
+    Err("No embedded subtitle stream found, and local `whisper` CLI was not detected on PATH. Install OpenAI Whisper (`pip install openai-whisper`) for AI speech-to-SRT captions.".into())
+}
+
 fn setup_tray_icon(app: &tauri::App) -> tauri::Result<()> {
     let show_item = MenuItem::with_id(app, "show", "Show Silk Save", true, None::<&str>)?;
     let pause_item = MenuItem::with_id(app, "pause_all", "Pause Active Downloads", true, None::<&str>)?;
@@ -2750,7 +2999,17 @@ fn main() {
             export_logs,
             log_frontend_error,
             register_protocol_handler,
-            get_pending_deep_link
+            get_pending_deep_link,
+            preview_vault_entry_in_memory,
+            save_queue_item,
+            remove_saved_queue_item,
+            clear_saved_queue,
+            get_saved_queue,
+            get_watchlist,
+            add_watchlist_item,
+            remove_watchlist_item,
+            sync_watchlist_item,
+            generate_subtitles
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

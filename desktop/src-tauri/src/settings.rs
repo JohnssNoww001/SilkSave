@@ -44,6 +44,7 @@ pub fn default_format_presets() -> Vec<FormatPreset> {
 }
 
 fn def_naming_preset() -> String { "title_quality".into() }
+fn def_custom_template() -> String { "{title}_{resolution}".into() }
 fn def_true() -> bool { true }
 fn def_max_concurrent() -> usize { 3 }
 fn def_retries() -> u32 { 5 }
@@ -57,7 +58,9 @@ pub struct AppSettings {
     #[serde(default)]
     pub download_dir: String,
     #[serde(default = "def_naming_preset")]
-    pub naming_preset: String, // "title_quality" | "title_only" | "silk_timestamp"
+    pub naming_preset: String, // "title_quality" | "title_only" | "silk_timestamp" | "custom"
+    #[serde(default = "def_custom_template")]
+    pub custom_filename_template: String,
     #[serde(default)]
     pub auto_paste: bool,
     #[serde(default)]
@@ -113,6 +116,7 @@ impl Default for AppSettings {
         Self {
             download_dir: default_downloads_dir().to_string_lossy().into_owned(),
             naming_preset: def_naming_preset(),
+            custom_filename_template: def_custom_template(),
             auto_paste: false,
             default_embed_subs: false,
             default_embed_thumb: true,

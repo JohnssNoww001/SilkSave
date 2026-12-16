@@ -2228,6 +2228,105 @@
       font-size: 12.5px;
       color: var(--text-muted);
     }
+
+    /* Visual Clip / Trim Scrubber */
+    .scrubber-wrap {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+      padding: 10px 12px;
+      background: rgba(99, 102, 241, 0.06);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+    }
+    .scrubber-wrap.visible {
+      display: flex;
+    }
+    .scrubber-track {
+      position: relative;
+      height: 22px;
+      display: flex;
+      align-items: center;
+    }
+    .scrubber-track input[type="range"] {
+      position: absolute;
+      width: 100%;
+      pointer-events: none;
+      appearance: none;
+      -webkit-appearance: none;
+      background: transparent;
+      height: 6px;
+    }
+    .scrubber-track input[type="range"]::-webkit-slider-thumb {
+      pointer-events: auto;
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: 2px solid #fff;
+      cursor: pointer;
+      box-shadow: 0 0 8px var(--primary-glow);
+    }
+    .scrubber-rail {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      position: relative;
+      overflow: hidden;
+    }
+    .scrubber-fill {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      background: linear-gradient(90deg, var(--primary), var(--accent-cyan));
+      border-radius: 999px;
+    }
+
+    /* Custom Template Token Chips */
+    .template-tokens {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin: 8px 0;
+    }
+    .token-chip {
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: rgba(99, 102, 241, 0.14);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      color: var(--text-main);
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s, background 0.12s;
+    }
+    .token-chip:hover {
+      background: rgba(99, 102, 241, 0.28);
+      transform: translateY(-1px);
+    }
+
+    /* Watchlist Card */
+    .watchlist-panel {
+      margin-top: 24px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 18px 20px;
+    }
+    .watchlist-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+    }
 </style>
 </head>
 <body>
@@ -2448,9 +2547,21 @@
               </div>
               <div style="display:flex; align-items:center; gap:8px; padding-top:2px;">
                 <span style="font-size:11.5px; color:var(--text-dim); font-weight:700; white-space:nowrap;">✂ Clip Range:</span>
-                <input type="text" id="opt-clip-start" class="silk-field" placeholder="00:00" style="width:82px; height:32px; font-size:12px;">
+                <input type="text" id="opt-clip-start" class="silk-field" placeholder="00:00" style="width:82px; height:32px; font-size:12px;" oninput="syncClipInputsToSliders('insp')">
                 <span style="color:var(--text-dim); font-size:12px;">to</span>
-                <input type="text" id="opt-clip-end" class="silk-field" placeholder="End" style="width:82px; height:32px; font-size:12px;">
+                <input type="text" id="opt-clip-end" class="silk-field" placeholder="End" style="width:82px; height:32px; font-size:12px;" oninput="syncClipInputsToSliders('insp')">
+              </div>
+              <div class="scrubber-wrap" id="insp-scrubber-wrap">
+                <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-dim); font-variant-numeric:tabular-nums;">
+                  <span id="insp-scrub-start-lbl">00:00</span>
+                  <span>Visual Clip Timeline</span>
+                  <span id="insp-scrub-end-lbl">00:00</span>
+                </div>
+                <div class="scrubber-track">
+                  <div class="scrubber-rail"><div class="scrubber-fill" id="insp-scrubber-fill" style="left:0%;right:0%;"></div></div>
+                  <input type="range" id="insp-scrub-start" min="0" max="100" value="0" oninput="onClipSliderChange('insp')">
+                  <input type="range" id="insp-scrub-end" min="0" max="100" value="100" oninput="onClipSliderChange('insp')">
+                </div>
               </div>
             </div>
           </div>
@@ -2609,6 +2720,34 @@
           </table>
         </div>
 
+        <!-- Channel / Playlist Watchlist (Auto-Sync) -->
+        <div class="watchlist-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+            <div>
+              <div style="font-size:14px; font-weight:800; color:var(--text-main);">📡 Channel &amp; Playlist Watchlist</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Subscribe to channels or playlists and queue new uploads with 1 click.</div>
+            </div>
+            <button class="btn-166 btn-subtle" style="padding:5px 12px; font-size:11.5px;" onclick="syncAllWatchlist()">
+              <span class="btn-skew-content">🔄 Sync All</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <input type="text" id="watchlist-url-input" class="silk-field" style="flex:1; min-width:240px; height:36px;" placeholder="Paste YouTube channel or playlist URL...">
+            <select id="watchlist-quality-select" class="silk-select" style="height:36px; font-size:12px;">
+              <option value="1080p">Best 1080p MP4</option>
+              <option value="2160p">4K Ultra HD</option>
+              <option value="720p">720p HD</option>
+              <option value="mp3_320">Audio MP3 320k</option>
+            </select>
+            <button class="btn-166" style="height:36px; padding:0 16px;" onclick="addWatchlistSubscription()">
+              <span class="btn-skew-content">+ Subscribe</span>
+            </button>
+          </div>
+          <div id="watchlist-items-list" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="font-size:12px; color:var(--text-dim); text-align:center; padding:12px;">No watchlist subscriptions yet.</div>
+          </div>
+        </div>
+
       </section>
 
       <!-- ================= TAB 2: TRANSFERS / DOWNLOADS ================= -->
@@ -2681,6 +2820,34 @@
             </tbody>
           </table>
         </div>
+        <!-- Channel / Playlist Watchlist (Auto-Sync) -->
+        <div class="watchlist-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+            <div>
+              <div style="font-size:14px; font-weight:800; color:var(--text-main);">📡 Channel &amp; Playlist Watchlist</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Subscribe to channels or playlists and queue new uploads with 1 click.</div>
+            </div>
+            <button class="btn-166 btn-subtle" style="padding:5px 12px; font-size:11.5px;" onclick="syncAllWatchlist()">
+              <span class="btn-skew-content">🔄 Sync All</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <input type="text" id="watchlist-url-input" class="silk-field" style="flex:1; min-width:240px; height:36px;" placeholder="Paste YouTube channel or playlist URL...">
+            <select id="watchlist-quality-select" class="silk-select" style="height:36px; font-size:12px;">
+              <option value="1080p">Best 1080p MP4</option>
+              <option value="2160p">4K Ultra HD</option>
+              <option value="720p">720p HD</option>
+              <option value="mp3_320">Audio MP3 320k</option>
+            </select>
+            <button class="btn-166" style="height:36px; padding:0 16px;" onclick="addWatchlistSubscription()">
+              <span class="btn-skew-content">+ Subscribe</span>
+            </button>
+          </div>
+          <div id="watchlist-items-list" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="font-size:12px; color:var(--text-dim); text-align:center; padding:12px;">No watchlist subscriptions yet.</div>
+          </div>
+        </div>
+
       </section>
 
       <!-- ================= TAB 3: LIBRARY ================= -->
@@ -2718,6 +2885,34 @@
             Your saved downloads from this device will appear here.
           </div>
         </div>
+        <!-- Channel / Playlist Watchlist (Auto-Sync) -->
+        <div class="watchlist-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+            <div>
+              <div style="font-size:14px; font-weight:800; color:var(--text-main);">📡 Channel &amp; Playlist Watchlist</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Subscribe to channels or playlists and queue new uploads with 1 click.</div>
+            </div>
+            <button class="btn-166 btn-subtle" style="padding:5px 12px; font-size:11.5px;" onclick="syncAllWatchlist()">
+              <span class="btn-skew-content">🔄 Sync All</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <input type="text" id="watchlist-url-input" class="silk-field" style="flex:1; min-width:240px; height:36px;" placeholder="Paste YouTube channel or playlist URL...">
+            <select id="watchlist-quality-select" class="silk-select" style="height:36px; font-size:12px;">
+              <option value="1080p">Best 1080p MP4</option>
+              <option value="2160p">4K Ultra HD</option>
+              <option value="720p">720p HD</option>
+              <option value="mp3_320">Audio MP3 320k</option>
+            </select>
+            <button class="btn-166" style="height:36px; padding:0 16px;" onclick="addWatchlistSubscription()">
+              <span class="btn-skew-content">+ Subscribe</span>
+            </button>
+          </div>
+          <div id="watchlist-items-list" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="font-size:12px; color:var(--text-dim); text-align:center; padding:12px;">No watchlist subscriptions yet.</div>
+          </div>
+        </div>
+
       </section>
 
       <!-- ================= TAB 4: CONVERTER ================= -->
@@ -2768,13 +2963,28 @@
 
           <div style="display:flex; justify-content:center; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
             <span style="font-size:11.5px; color:var(--text-dim); font-weight:700;">✂ Trim (optional):</span>
-            <input type="text" id="conv-trim-start" class="silk-field" placeholder="Start (00:05)" style="width:110px; height:32px; font-size:12px;">
+            <input type="text" id="conv-trim-start" class="silk-field" placeholder="Start (00:05)" style="width:110px; height:32px; font-size:12px;" oninput="syncClipInputsToSliders('conv')">
             <span style="color:var(--text-dim); font-size:12px;">to</span>
-            <input type="text" id="conv-trim-end" class="silk-field" placeholder="End (00:30)" style="width:110px; height:32px; font-size:12px;">
+            <input type="text" id="conv-trim-end" class="silk-field" placeholder="End (00:30)" style="width:110px; height:32px; font-size:12px;" oninput="syncClipInputsToSliders('conv')">
             <label class="opt-pill" style="padding:5px 10px;">
               <input type="checkbox" id="conv-hw-accel" checked>
               <span>GPU HW Accel</span>
             </label>
+            <button class="btn-166 btn-subtle" id="btn-gen-subtitles" style="display:none; padding:6px 12px; font-size:11.5px;" onclick="generateSubtitlesForSelected()">
+              <span class="btn-skew-content">💬 Whisper / Extract .SRT</span>
+            </button>
+          </div>
+          <div class="scrubber-wrap" id="conv-scrubber-wrap" style="max-width:520px; margin:0 auto 14px;">
+            <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-dim); font-variant-numeric:tabular-nums;">
+              <span id="conv-scrub-start-lbl">00:00</span>
+              <span>Visual Trim Timeline</span>
+              <span id="conv-scrub-end-lbl">00:00</span>
+            </div>
+            <div class="scrubber-track">
+              <div class="scrubber-rail"><div class="scrubber-fill" id="conv-scrubber-fill" style="left:0%;right:0%;"></div></div>
+              <input type="range" id="conv-scrub-start" min="0" max="100" value="0" oninput="onClipSliderChange('conv')">
+              <input type="range" id="conv-scrub-end" min="0" max="100" value="100" oninput="onClipSliderChange('conv')">
+            </div>
           </div>
 
           <div id="conv-batch-list" class="conv-batch-list" style="display:none;"></div>
@@ -2793,6 +3003,34 @@
             </div>
           </div>
         </div>
+        <!-- Channel / Playlist Watchlist (Auto-Sync) -->
+        <div class="watchlist-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+            <div>
+              <div style="font-size:14px; font-weight:800; color:var(--text-main);">📡 Channel &amp; Playlist Watchlist</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Subscribe to channels or playlists and queue new uploads with 1 click.</div>
+            </div>
+            <button class="btn-166 btn-subtle" style="padding:5px 12px; font-size:11.5px;" onclick="syncAllWatchlist()">
+              <span class="btn-skew-content">🔄 Sync All</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <input type="text" id="watchlist-url-input" class="silk-field" style="flex:1; min-width:240px; height:36px;" placeholder="Paste YouTube channel or playlist URL...">
+            <select id="watchlist-quality-select" class="silk-select" style="height:36px; font-size:12px;">
+              <option value="1080p">Best 1080p MP4</option>
+              <option value="2160p">4K Ultra HD</option>
+              <option value="720p">720p HD</option>
+              <option value="mp3_320">Audio MP3 320k</option>
+            </select>
+            <button class="btn-166" style="height:36px; padding:0 16px;" onclick="addWatchlistSubscription()">
+              <span class="btn-skew-content">+ Subscribe</span>
+            </button>
+          </div>
+          <div id="watchlist-items-list" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="font-size:12px; color:var(--text-dim); text-align:center; padding:12px;">No watchlist subscriptions yet.</div>
+          </div>
+        </div>
+
       </section>
 
       <!-- ================= TAB 5: WEB STREAM SNIFFER ================= -->
@@ -2825,6 +3063,34 @@
             </div>
           </div>
         </div>
+        <!-- Channel / Playlist Watchlist (Auto-Sync) -->
+        <div class="watchlist-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+            <div>
+              <div style="font-size:14px; font-weight:800; color:var(--text-main);">📡 Channel &amp; Playlist Watchlist</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Subscribe to channels or playlists and queue new uploads with 1 click.</div>
+            </div>
+            <button class="btn-166 btn-subtle" style="padding:5px 12px; font-size:11.5px;" onclick="syncAllWatchlist()">
+              <span class="btn-skew-content">🔄 Sync All</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <input type="text" id="watchlist-url-input" class="silk-field" style="flex:1; min-width:240px; height:36px;" placeholder="Paste YouTube channel or playlist URL...">
+            <select id="watchlist-quality-select" class="silk-select" style="height:36px; font-size:12px;">
+              <option value="1080p">Best 1080p MP4</option>
+              <option value="2160p">4K Ultra HD</option>
+              <option value="720p">720p HD</option>
+              <option value="mp3_320">Audio MP3 320k</option>
+            </select>
+            <button class="btn-166" style="height:36px; padding:0 16px;" onclick="addWatchlistSubscription()">
+              <span class="btn-skew-content">+ Subscribe</span>
+            </button>
+          </div>
+          <div id="watchlist-items-list" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="font-size:12px; color:var(--text-dim); text-align:center; padding:12px;">No watchlist subscriptions yet.</div>
+          </div>
+        </div>
+
       </section>
 
       <!-- ================= TAB 6: ENCRYPTED VAULT ================= -->
@@ -2973,6 +3239,34 @@
             <div><div class="vault-stat-value" id="vault-stat-engine">Locked</div><div class="vault-stat-label">Engine status</div></div>
           </div>
         </div>
+        <!-- Channel / Playlist Watchlist (Auto-Sync) -->
+        <div class="watchlist-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+            <div>
+              <div style="font-size:14px; font-weight:800; color:var(--text-main);">📡 Channel &amp; Playlist Watchlist</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Subscribe to channels or playlists and queue new uploads with 1 click.</div>
+            </div>
+            <button class="btn-166 btn-subtle" style="padding:5px 12px; font-size:11.5px;" onclick="syncAllWatchlist()">
+              <span class="btn-skew-content">🔄 Sync All</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <input type="text" id="watchlist-url-input" class="silk-field" style="flex:1; min-width:240px; height:36px;" placeholder="Paste YouTube channel or playlist URL...">
+            <select id="watchlist-quality-select" class="silk-select" style="height:36px; font-size:12px;">
+              <option value="1080p">Best 1080p MP4</option>
+              <option value="2160p">4K Ultra HD</option>
+              <option value="720p">720p HD</option>
+              <option value="mp3_320">Audio MP3 320k</option>
+            </select>
+            <button class="btn-166" style="height:36px; padding:0 16px;" onclick="addWatchlistSubscription()">
+              <span class="btn-skew-content">+ Subscribe</span>
+            </button>
+          </div>
+          <div id="watchlist-items-list" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="font-size:12px; color:var(--text-dim); text-align:center; padding:12px;">No watchlist subscriptions yet.</div>
+          </div>
+        </div>
+
       </section>
 
       <!-- ================= TAB 7: SETTINGS ================= -->
@@ -3001,11 +3295,23 @@
             </div>
             <div>
               <label class="field-label">Filename Naming Convention</label>
-              <select id="setting-naming-preset" class="silk-select" style="width:100%; height:40px;">
+              <select id="setting-naming-preset" class="silk-select" style="width:100%; height:40px;" onchange="toggleCustomTemplateBuilder()">
                 <option value="title_quality">Video Title + Quality Tag (e.g. Title_2160p.mkv)</option>
                 <option value="title_only">Clean Video Title Only (e.g. Title.mkv)</option>
                 <option value="silk_timestamp">SILK Prefix + Timestamp (e.g. SILK_179570000_1080p.mp4)</option>
+                <option value="custom">Custom Template Builder…</option>
               </select>
+              <div id="custom-template-builder" style="display:none; margin-top:10px; padding:12px; background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:10px;">
+                <input type="text" id="setting-custom-template" class="silk-field" style="width:100%;" placeholder="{title}_{resolution}" oninput="updateTemplatePreview()">
+                <div class="template-tokens">
+                  <button type="button" class="token-chip" onclick="insertTemplateToken('{title}')">{title}</button>
+                  <button type="button" class="token-chip" onclick="insertTemplateToken('{resolution}')">{resolution}</button>
+                  <button type="button" class="token-chip" onclick="insertTemplateToken('{platform}')">{platform}</button>
+                  <button type="button" class="token-chip" onclick="insertTemplateToken('{date}')">{date}</button>
+                  <button type="button" class="token-chip" onclick="insertTemplateToken('{ext}')">{ext}</button>
+                </div>
+                <div style="font-size:11px; color:var(--text-muted);">Preview: <strong id="template-preview-text" style="color:var(--accent-cyan);">My_Awesome_Video_1080p.mp4</strong></div>
+              </div>
             </div>
           </div>
 
@@ -3147,6 +3453,34 @@
             <div id="app-update-status" style="font-size:12px; color:var(--text-muted); line-height:1.6;"></div>
           </div>
         </div>
+        <!-- Channel / Playlist Watchlist (Auto-Sync) -->
+        <div class="watchlist-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+            <div>
+              <div style="font-size:14px; font-weight:800; color:var(--text-main);">📡 Channel &amp; Playlist Watchlist</div>
+              <div style="font-size:11.5px; color:var(--text-muted);">Subscribe to channels or playlists and queue new uploads with 1 click.</div>
+            </div>
+            <button class="btn-166 btn-subtle" style="padding:5px 12px; font-size:11.5px;" onclick="syncAllWatchlist()">
+              <span class="btn-skew-content">🔄 Sync All</span>
+            </button>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+            <input type="text" id="watchlist-url-input" class="silk-field" style="flex:1; min-width:240px; height:36px;" placeholder="Paste YouTube channel or playlist URL...">
+            <select id="watchlist-quality-select" class="silk-select" style="height:36px; font-size:12px;">
+              <option value="1080p">Best 1080p MP4</option>
+              <option value="2160p">4K Ultra HD</option>
+              <option value="720p">720p HD</option>
+              <option value="mp3_320">Audio MP3 320k</option>
+            </select>
+            <button class="btn-166" style="height:36px; padding:0 16px;" onclick="addWatchlistSubscription()">
+              <span class="btn-skew-content">+ Subscribe</span>
+            </button>
+          </div>
+          <div id="watchlist-items-list" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="font-size:12px; color:var(--text-dim); text-align:center; padding:12px;">No watchlist subscriptions yet.</div>
+          </div>
+        </div>
+
       </section>
 
     </div>
@@ -3196,6 +3530,20 @@
         <button class="btn-166 btn-subtle" onclick="registerSilkProtocol()"><span class="btn-skew-content">🔗 Register silksave://</span></button>
         <button class="btn-84" onclick="completeSetupWizard()"><span>⚡ Start Using SILK</span></button>
       </div>
+    </div>
+  </div>
+
+  <!-- In-App Vault Media Previewer Modal -->
+  <div class="modal-backdrop" id="vault-preview-modal" onclick="if(event.target===this) closeVaultPreviewModal()">
+    <div class="modal-dialog" style="width:720px; max-width:92vw; text-align:left;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+        <div style="min-width:0;">
+          <div style="font-size:11px; font-weight:800; color:var(--accent-green); text-transform:uppercase; letter-spacing:0.6px;">🔐 Zero-Disk In-Memory Decryption</div>
+          <h3 id="vault-preview-title" class="col-ellipsis" style="font-size:16px; font-weight:800; color:var(--text-main);">Preview</h3>
+        </div>
+        <button class="btn-icon-action" onclick="closeVaultPreviewModal()" title="Close">✕</button>
+      </div>
+      <div id="vault-preview-body" style="background:#000; border-radius:12px; overflow:hidden; display:flex; align-items:center; justify-content:center; min-height:240px; max-height:68vh;"></div>
     </div>
   </div>
 
@@ -3331,10 +3679,12 @@
         if (p.status === 'complete') {
           task.progress = 100;
           showToast(`Saved: ${task.filename}`);
+          removePersistedQueueItem(task.taskId);
           refreshLibrary();
           refreshSidebarDisk();
         } else if (p.status === 'failed') {
           showToast(`Download failed: ${p.error || task.filename}`, true);
+          persistQueueItem(task);
         }
         renderTransfers();
       });
@@ -3547,6 +3897,7 @@
         }
       }
       transferQueue = transferQueue.filter(t => t.taskId !== taskId);
+      removePersistedQueueItem(taskId);
       renderTransfers();
     }
 
@@ -3557,6 +3908,7 @@
         }
       }
       transferQueue = [];
+      if (window.__TAURI__) invoke('clear_saved_queue').catch(() => {});
       renderTransfers();
     }
 
@@ -4025,6 +4377,7 @@
       document.getElementById('inspector-duration').innerText = formatDuration(info.duration);
       document.getElementById('inspector-author').innerText = info.author ? `${info.author}` : (info.platform || 'Media Source');
       document.getElementById('inspector-thumb').src = info.thumbnail || 'silk-icon.svg';
+      initClipScrubber('insp', info.duration || 0);
 
       const plBtn = document.getElementById('btn-load-playlist');
       if (plBtn) {
@@ -4144,6 +4497,7 @@
       };
 
       transferQueue.unshift(task);
+      persistQueueItem(task);
       renderTransfers();
 
       try {
@@ -4547,6 +4901,9 @@
       document.getElementById('converter-subtitle').innerText = 'Powered by bundled FFmpeg: MP3/FLAC/WAV extraction, WhatsApp-ready compression, H.265/HEVC shrinking, Animated GIF clips, Trim, Batch Convert, and lossless Merge.';
       document.getElementById('btn-start-convert').style.display = 'none';
       document.getElementById('btn-start-merge').style.display = 'none';
+      const subBtn = document.getElementById('btn-gen-subtitles');
+      if (subBtn) subBtn.style.display = 'none';
+      initClipScrubber('conv', 0);
       document.getElementById('converter-progress-box').style.display = 'none';
       renderBatchList();
     }
@@ -4562,6 +4919,9 @@
         const durTxt = picked.duration_secs ? ` • ${formatDuration(picked.duration_secs)}` : '';
         document.getElementById('converter-subtitle').innerText = `${formatBytes(picked.size)}${durTxt} • Ready for FFmpeg conversion.`;
         document.getElementById('btn-start-convert').style.display = 'inline-flex';
+        const subBtn = document.getElementById('btn-gen-subtitles');
+        if (subBtn) subBtn.style.display = 'inline-flex';
+        initClipScrubber('conv', picked.duration_secs || 0);
         document.getElementById('converter-progress-box').style.display = 'none';
         renderBatchList();
       } catch (err) {
@@ -4580,6 +4940,9 @@
         const totalSize = files.reduce((a, f) => a + (f.size || 0), 0);
         document.getElementById('converter-subtitle').innerText = `Total ${formatBytes(totalSize)} • Convert all sequentially or Merge into one continuous file.`;
         document.getElementById('btn-start-convert').style.display = 'inline-flex';
+        const subBtn = document.getElementById('btn-gen-subtitles');
+        if (subBtn) subBtn.style.display = 'inline-flex';
+        initClipScrubber('conv', picked.duration_secs || 0);
         document.getElementById('converter-progress-box').style.display = 'none';
         renderBatchList();
       } catch (err) {
@@ -4967,6 +5330,9 @@
 
           setVal('setting-download-dir', s.download_dir || '');
           setVal('setting-naming-preset', s.naming_preset || 'title_quality');
+          setVal('setting-custom-template', s.custom_filename_template || '{title}_{resolution}');
+          toggleCustomTemplateBuilder();
+          updateTemplatePreview();
           setVal('setting-max-concurrent', s.max_concurrent ?? 3);
           setVal('setting-concurrent-fragments', s.concurrent_fragments ?? 4);
           setVal('setting-speed-limit', s.speed_limit || '');
@@ -5227,6 +5593,7 @@
         ...appSettings,
         download_dir: getVal('setting-download-dir'),
         naming_preset: document.getElementById('setting-naming-preset')?.value || 'title_quality',
+        custom_filename_template: getVal('setting-custom-template', '{title}_{resolution}'),
         max_concurrent: getNum('setting-max-concurrent', 3, 1, 8),
         concurrent_fragments: getNum('setting-concurrent-fragments', 4, 1, 16),
         speed_limit: getVal('setting-speed-limit'),
@@ -5361,6 +5728,7 @@
           <td>${new Date(entry.added_at).toLocaleString()}</td>
           <td style="text-align:right;">
             <div class="row-actions" style="justify-content:flex-end;">
+              <button class="btn-icon-action" title="In-Memory Preview (No Disk Write)" onclick="previewVaultEntryInMemory('${escapeHtml(entry.id)}')">👁️</button>
               <button class="btn-icon-action" title="Decrypt & Play" onclick="decryptVaultEntry('${escapeHtml(entry.id)}', true)">▶</button>
               <button class="btn-icon-action" title="Export Decrypted Copy" onclick="decryptVaultEntry('${escapeHtml(entry.id)}', false)">💾</button>
               <button class="btn-icon-action" title="Delete from Vault" onclick="deleteVaultEntry('${escapeHtml(entry.id)}')">✕</button>
@@ -5753,15 +6121,366 @@
       }, { passive: true });
     });
 
+    // ================= v1.2.0 FEATURES: SCRUBBER, SUBTITLES, TEMPLATES, VAULT PREVIEW, WATCHLIST, QUEUE PERSISTENCE =================
+    const scrubberDurations = { insp: 0, conv: 0 };
+
+    function secToClock(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const rem = s % 60;
+      const pad = n => String(n).padStart(2, '0');
+      return h > 0 ? `${pad(h)}:${pad(m)}:${pad(rem)}` : `${pad(m)}:${pad(rem)}`;
+    }
+
+    function clockToSec(str) {
+      if (!str) return null;
+      const parts = str.trim().split(':').map(Number);
+      if (parts.some(isNaN)) return null;
+      if (parts.length === 2) return parts[0] * 60 + parts[1];
+      if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      return null;
+    }
+
+    function initClipScrubber(prefix, durationSecs) {
+      const wrap = document.getElementById(`${prefix}-scrubber-wrap`);
+      const sEl = document.getElementById(`${prefix}-scrub-start`);
+      const eEl = document.getElementById(`${prefix}-scrub-end`);
+      const dur = Math.floor(Number(durationSecs) || 0);
+      scrubberDurations[prefix] = dur;
+      if (!wrap || !sEl || !eEl) return;
+      if (dur <= 1) {
+        wrap.classList.remove('visible');
+        return;
+      }
+      wrap.classList.add('visible');
+      sEl.max = String(dur);
+      eEl.max = String(dur);
+      sEl.value = '0';
+      eEl.value = String(dur);
+      document.getElementById(`${prefix}-scrub-start-lbl`).innerText = '00:00';
+      document.getElementById(`${prefix}-scrub-end-lbl`).innerText = secToClock(dur);
+      const fill = document.getElementById(`${prefix}-scrubber-fill`);
+      if (fill) { fill.style.left = '0%'; fill.style.right = '0%'; }
+    }
+
+    function onClipSliderChange(prefix) {
+      const dur = scrubberDurations[prefix] || 0;
+      const sEl = document.getElementById(`${prefix}-scrub-start`);
+      const eEl = document.getElementById(`${prefix}-scrub-end`);
+      if (!sEl || !eEl || dur <= 0) return;
+      let sv = Number(sEl.value);
+      let ev = Number(eEl.value);
+      if (sv >= ev) {
+        sv = Math.max(0, ev - 1);
+        sEl.value = String(sv);
+      }
+      const startInput = document.getElementById(prefix === 'insp' ? 'opt-clip-start' : 'conv-trim-start');
+      const endInput = document.getElementById(prefix === 'insp' ? 'opt-clip-end' : 'conv-trim-end');
+      if (startInput) startInput.value = sv > 0 ? secToClock(sv) : '';
+      if (endInput) endInput.value = ev < dur ? secToClock(ev) : '';
+      document.getElementById(`${prefix}-scrub-start-lbl`).innerText = secToClock(sv);
+      document.getElementById(`${prefix}-scrub-end-lbl`).innerText = secToClock(ev);
+      const fill = document.getElementById(`${prefix}-scrubber-fill`);
+      if (fill) {
+        fill.style.left = `${(sv / dur) * 100}%`;
+        fill.style.right = `${100 - (ev / dur) * 100}%`;
+      }
+    }
+
+    function syncClipInputsToSliders(prefix) {
+      const dur = scrubberDurations[prefix] || 0;
+      if (dur <= 0) return;
+      const startInput = document.getElementById(prefix === 'insp' ? 'opt-clip-start' : 'conv-trim-start');
+      const endInput = document.getElementById(prefix === 'insp' ? 'opt-clip-end' : 'conv-trim-end');
+      const sEl = document.getElementById(`${prefix}-scrub-start`);
+      const eEl = document.getElementById(`${prefix}-scrub-end`);
+      const sv = Math.min(dur - 1, Math.max(0, clockToSec(startInput?.value) ?? 0));
+      const ev = Math.min(dur, Math.max(sv + 1, clockToSec(endInput?.value) ?? dur));
+      if (sEl) sEl.value = String(sv);
+      if (eEl) eEl.value = String(ev);
+      document.getElementById(`${prefix}-scrub-start-lbl`).innerText = secToClock(sv);
+      document.getElementById(`${prefix}-scrub-end-lbl`).innerText = secToClock(ev);
+      const fill = document.getElementById(`${prefix}-scrubber-fill`);
+      if (fill) {
+        fill.style.left = `${(sv / dur) * 100}%`;
+        fill.style.right = `${100 - (ev / dur) * 100}%`;
+      }
+    }
+
+    async function generateSubtitlesForSelected() {
+      if (!window.__TAURI__ || !selectedConverterFile) {
+        showToast('Select a media file first', true);
+        return;
+      }
+      showToast('Extracting / generating .SRT subtitles...');
+      try {
+        const srtPath = await invoke('generate_subtitles', { filePath: selectedConverterFile.path, language: 'auto' });
+        showToast(`Subtitles saved: ${srtPath.split(/[\\/]/).pop()}`);
+      } catch (e) {
+        showToast(String(e), true);
+      }
+    }
+
+    function toggleCustomTemplateBuilder() {
+      const sel = document.getElementById('setting-naming-preset');
+      const box = document.getElementById('custom-template-builder');
+      if (box && sel) {
+        box.style.display = sel.value === 'custom' ? 'block' : 'none';
+      }
+    }
+
+    function insertTemplateToken(tok) {
+      const inp = document.getElementById('setting-custom-template');
+      if (!inp) return;
+      const start = inp.selectionStart ?? inp.value.length;
+      const end = inp.selectionEnd ?? inp.value.length;
+      inp.value = inp.value.slice(0, start) + tok + inp.value.slice(end);
+      inp.focus();
+      updateTemplatePreview();
+    }
+
+    function updateTemplatePreview() {
+      const inp = document.getElementById('setting-custom-template');
+      const out = document.getElementById('template-preview-text');
+      if (!inp || !out) return;
+      const tpl = inp.value.trim() || '{title}_{resolution}';
+      const preview = tpl
+        .replace(/\{title\}/g, 'My_Awesome_Video')
+        .replace(/\{resolution\}/g, '1080p')
+        .replace(/\{platform\}/g, 'YouTube')
+        .replace(/\{date\}/g, new Date().toISOString().slice(0, 10))
+        .replace(/\{ext\}/g, 'mp4');
+      out.innerText = `${preview}.mp4`;
+    }
+
+    let currentVaultPreviewBlobUrl = null;
+
+    async function previewVaultEntryInMemory(id) {
+      if (!window.__TAURI__) return;
+      showToast('Decrypting in memory...');
+      try {
+        const res = await invoke('preview_vault_entry_in_memory', { id });
+        const bin = atob(res.data_base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blob = new Blob([bytes], { type: res.mime });
+        if (currentVaultPreviewBlobUrl) URL.revokeObjectURL(currentVaultPreviewBlobUrl);
+        currentVaultPreviewBlobUrl = URL.createObjectURL(blob);
+
+        document.getElementById('vault-preview-title').innerText = res.name || 'Vault Preview';
+        const body = document.getElementById('vault-preview-body');
+        if (res.mime.startsWith('video/')) {
+          body.innerHTML = `<video src="${currentVaultPreviewBlobUrl}" controls autoplay style="width:100%;max-height:68vh;"></video>`;
+        } else if (res.mime.startsWith('audio/')) {
+          body.innerHTML = `<div style="padding:36px;width:100%;text-align:center;"><div style="font-size:48px;margin-bottom:14px;">🎵</div><audio src="${currentVaultPreviewBlobUrl}" controls autoplay style="width:90%;"></audio></div>`;
+        } else if (res.mime.startsWith('image/')) {
+          body.innerHTML = `<img src="${currentVaultPreviewBlobUrl}" alt="" style="max-width:100%;max-height:68vh;object-fit:contain;">`;
+        } else {
+          body.innerHTML = `<div style="padding:32px;color:var(--text-muted);font-size:13px;">In-memory preview is not supported for ${escapeHtml(res.mime)}. Use Export instead.</div>`;
+        }
+        document.getElementById('vault-preview-modal').classList.add('active');
+      } catch (e) {
+        showToast('Preview failed: ' + e, true);
+      }
+    }
+
+    function closeVaultPreviewModal() {
+      document.getElementById('vault-preview-modal')?.classList.remove('active');
+      const body = document.getElementById('vault-preview-body');
+      if (body) body.innerHTML = '';
+      if (currentVaultPreviewBlobUrl) {
+        URL.revokeObjectURL(currentVaultPreviewBlobUrl);
+        currentVaultPreviewBlobUrl = null;
+      }
+    }
+
+    function persistQueueItem(task) {
+      if (!window.__TAURI__ || !task || !task.taskId) return;
+      invoke('save_queue_item', {
+        id: task.taskId,
+        payloadJson: JSON.stringify(task)
+      }).catch(() => {});
+    }
+
+    function removePersistedQueueItem(taskId) {
+      if (!window.__TAURI__ || !taskId) return;
+      invoke('remove_saved_queue_item', { id: taskId }).catch(() => {});
+    }
+
+    async function restoreSavedQueue() {
+      if (!window.__TAURI__) return;
+      try {
+        const rows = await invoke('get_saved_queue');
+        if (!Array.isArray(rows) || rows.length === 0) return;
+        let restored = 0;
+        for (const raw of rows) {
+          try {
+            const t = JSON.parse(raw);
+            if (!t || !t.taskId) continue;
+            if (transferQueue.some(existing => existing.taskId === t.taskId)) continue;
+            if (['queued', 'downloading', 'muxing'].includes(t.status)) {
+              t.status = 'failed';
+              t.speed = 'Interrupted';
+              t.eta = '--';
+            }
+            transferQueue.push(t);
+            restored += 1;
+          } catch (_) {}
+        }
+        if (restored > 0) {
+          renderTransfers();
+          showToast(`Restored ${restored} pending transfer(s) from last session`);
+        }
+      } catch (_) {}
+    }
+
+    async function refreshWatchlist() {
+      const container = document.getElementById('watchlist-items-list');
+      if (!container || !window.__TAURI__) return;
+      try {
+        const list = await invoke('get_watchlist');
+        if (!Array.isArray(list) || list.length === 0) {
+          container.innerHTML = `<div style="font-size:12px; color:var(--text-dim); text-align:center; padding:12px;">No watchlist subscriptions yet.</div>`;
+          return;
+        }
+        container.innerHTML = list.map(w => `
+          <div class="watchlist-item">
+            <div style="min-width:0;">
+              <div class="col-ellipsis" style="font-size:13px; font-weight:700; color:var(--text-main);">${escapeHtml(w.title)}</div>
+              <div style="font-size:11px; color:var(--text-dim);">Quality: ${escapeHtml(w.quality)} • Tracked: ${(w.seen_urls || []).length} • ${w.last_synced_at ? 'Synced ' + new Date(w.last_synced_at).toLocaleString() : 'Never synced'}</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-shrink:0;">
+              <button class="btn-166 btn-subtle" style="padding:5px 10px; font-size:11px;" onclick="syncWatchlistItem('${escapeHtml(w.id)}')"><span class="btn-skew-content">🔄 Sync</span></button>
+              <button class="btn-icon-action" title="Unsubscribe" onclick="removeWatchlistItem('${escapeHtml(w.id)}')">✕</button>
+            </div>
+          </div>`).join('');
+      } catch (_) {}
+    }
+
+    async function addWatchlistSubscription() {
+      const inp = document.getElementById('watchlist-url-input');
+      const sel = document.getElementById('watchlist-quality-select');
+      const url = inp?.value?.trim();
+      if (!url) { showToast('Enter a channel or playlist URL', true); return; }
+      const q = sel?.value || '1080p';
+      const isAudio = q === 'mp3_320';
+      showToast('Subscribing...');
+      try {
+        await invoke('add_watchlist_item', { url, title: null, quality: q, isAudio });
+        if (inp) inp.value = '';
+        await refreshWatchlist();
+        showToast('Added to Watchlist');
+      } catch (e) {
+        showToast('Could not subscribe: ' + e, true);
+      }
+    }
+
+    async function syncWatchlistItem(id) {
+      showToast('Checking for new uploads...');
+      try {
+        const res = await invoke('sync_watchlist_item', { id });
+        const items = res?.new_items || [];
+        const entry = res?.entry;
+        if (items.length === 0) {
+          showToast('Up to date — no new videos');
+          await refreshWatchlist();
+          return;
+        }
+        for (const v of items.slice(0, 15)) {
+          const isAudio = Boolean(entry?.is_audio);
+          const fmtId = isAudio ? 'yt-audio:mp3'
+            : entry?.quality === '2160p' ? 'bestvideo[height<=2160]+bestaudio/best[height<=2160]'
+            : entry?.quality === '720p' ? 'bestvideo[height<=720]+bestaudio/best[height<=720]'
+            : 'bestvideo[height<=1080]+bestaudio/best[height<=1080]';
+          const ext = isAudio ? 'mp3' : 'mp4';
+          await queueBackendDownload({
+            url: v.url,
+            formatId: fmtId,
+            mediaUrl: v.url,
+            filename: `${sanitizeFilenameJS(v.title)}.${ext}`,
+            title: v.title,
+            platform: 'YouTube',
+            qualityLabel: entry?.quality || '1080p',
+            ext,
+            estSize: 'Watchlist',
+            isAudio,
+          });
+        }
+        await refreshWatchlist();
+        showToast(`Queued ${Math.min(items.length, 15)} new upload(s) from ${entry?.title || 'Watchlist'}`);
+      } catch (e) {
+        showToast('Sync failed: ' + e, true);
+      }
+    }
+
+    async function syncAllWatchlist() {
+      try {
+        const list = await invoke('get_watchlist');
+        if (!Array.isArray(list) || list.length === 0) {
+          showToast('No watchlist subscriptions to sync');
+          return;
+        }
+        for (const w of list) {
+          await syncWatchlistItem(w.id);
+        }
+      } catch (e) {
+        showToast('Sync all failed: ' + e, true);
+      }
+    }
+
+    async function removeWatchlistItem(id) {
+      try {
+        await invoke('remove_watchlist_item', { id });
+        await refreshWatchlist();
+        showToast('Unsubscribed');
+      } catch (e) {
+        showToast('Remove failed: ' + e, true);
+      }
+    }
+
     // Deep links: silksave://download?url=... — delivered at startup and by the
     // single-instance plugin when the app is already running.
-    async function handleDeepLink(url) {
-      if (!url) return;
+    async function handleDeepLink(raw) {
+      if (!raw) return;
+      let targetUrl = raw;
+      let quality = '';
+      let audioOnly = false;
+      if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw);
+          targetUrl = parsed.url || '';
+          quality = parsed.quality || '';
+          audioOnly = Boolean(parsed.audioOnly);
+        } catch (_) {}
+      }
+      if (!targetUrl) return;
       switchTab('downloader');
       const el = document.getElementById('desktop-url-input');
-      if (el) el.value = url;
+      if (el) el.value = targetUrl;
+      toggleUrlClearBtn();
       try {
         await analyzeUrl();
+        if (audioOnly || quality) {
+          const fmtId = audioOnly ? 'yt-audio:mp3'
+            : quality === '1080p' ? 'bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]'
+            : quality === '720p' ? 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]'
+            : 'bestvideo+bestaudio/best';
+          const ext = audioOnly ? 'mp3' : 'mp4';
+          const title = currentMediaInfo?.title || 'SILK';
+          await queueBackendDownload({
+            url: targetUrl,
+            formatId: fmtId,
+            mediaUrl: null,
+            filename: `${sanitizeFilenameJS(title)}.${ext}`,
+            title,
+            platform: currentMediaInfo?.platform || 'Web',
+            qualityLabel: audioOnly ? 'MP3 320k' : (quality || 'Best'),
+            ext,
+            estSize: '',
+            isAudio: audioOnly,
+          });
+        }
       } catch (_) {}
     }
 
@@ -5776,6 +6495,8 @@
         if (pending) handleDeepLink(pending);
       } catch (_) {}
       refreshSidebarDisk();
+      restoreSavedQueue();
+      refreshWatchlist();
     })();
 
     // Keyboard shortcuts: Ctrl+L focus URL, Ctrl+1..7 switch tabs, ? shortcuts modal, Escape closes modals

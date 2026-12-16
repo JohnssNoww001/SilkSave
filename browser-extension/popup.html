@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <style>
     body {
-      width: 280px;
+      width: 300px;
       margin: 0;
       padding: 16px;
       background: #0B0B10;
@@ -23,6 +23,27 @@
       color: #94A3B8;
       word-break: break-all;
     }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: #94A3B8;
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    select {
+      width: 100%;
+      padding: 8px 10px;
+      margin-bottom: 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #151520;
+      color: #F8FAFC;
+      font-size: 12.5px;
+      font-weight: 600;
+      outline: none;
+    }
     button {
       width: 100%;
       padding: 10px 14px;
@@ -40,6 +61,14 @@
 <body>
   <h2>SILK SAVE</h2>
   <p id="url-preview">Reading active tab...</p>
+  <label for="quality-select">Action / Quality</label>
+  <select id="quality-select">
+    <option value="">🔍 Inspect All Formats in App</option>
+    <option value="best">⚡ Instant Download — Best Video</option>
+    <option value="1080p">🎬 Instant Download — 1080p MP4</option>
+    <option value="720p">🎬 Instant Download — 720p MP4</option>
+    <option value="mp3_320">🎵 Instant Extract — MP3 320 kbps</option>
+  </select>
   <button id="send-btn">⚡ Send Tab to Silk Save</button>
   <script src="popup.js"></script>
 </body>

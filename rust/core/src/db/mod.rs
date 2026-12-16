@@ -56,6 +56,23 @@ impl Database {
                 thumbnail       TEXT,
                 added_at        TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS transfer_queue (
+                id              TEXT PRIMARY KEY,
+                payload_json    TEXT NOT NULL,
+                updated_at      TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS watchlist (
+                id              TEXT PRIMARY KEY,
+                url             TEXT NOT NULL UNIQUE,
+                title           TEXT NOT NULL,
+                quality         TEXT NOT NULL,
+                is_audio        INTEGER NOT NULL DEFAULT 0,
+                last_synced_at  TEXT,
+                seen_urls_json  TEXT NOT NULL DEFAULT '[]',
+                created_at      TEXT NOT NULL
+            );
             "
         )?;
         Ok(())
@@ -430,5 +447,146 @@ fn str_to_status(s: &str) -> DownloadStatus {
         "Failed" => DownloadStatus::Failed,
         "Cancelled" => DownloadStatus::Cancelled,
         _ => DownloadStatus::Queued,
+    }
+}
+
+/// Persistent watchlist subscription for channels/playlists.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct WatchlistEntry {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    pub quality: String,
+    pub is_audio: bool,
+    pub last_synced_at: Option<String>,
+    pub seen_urls: Vec<String>,
+    pub created_at: String,
+}
+
+impl Database {
+    // ── Persistent Transfer Queue ──────────────────────────────────
+
+    pub fn upsert_queue_item(&self, id: &str, payload_json: &str) -> Result<()> {
+        let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
+        conn.execute(
+            "INSERT INTO transfer_queue (id, payload_json, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at",
+            params![id, payload_json, Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_queue_item(&self, id: &str) -> Result<()> {
+        let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
+        conn.execute("DELETE FROM transfer_queue WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn clear_queue_items(&self) -> Result<()> {
+        let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
+        conn.execute("DELETE FROM transfer_queue", [])?;
+        Ok(())
+    }
+
+    pub fn list_queue_items(&self) -> Result<Vec<(String, String)>> {
+        let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
+        let mut stmt = conn.prepare("SELECT id, payload_json FROM transfer_queue ORDER BY updated_at ASC")?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    // ── Channel / Playlist Watchlist ───────────────────────────────
+
+    pub fn upsert_watchlist(&self, entry: &WatchlistEntry) -> Result<()> {
+        let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
+        let seen_json = serde_json::to_string(&entry.seen_urls).unwrap_or_else(|_| "[]".into());
+        conn.execute(
+            "INSERT INTO watchlist (id, url, title, quality, is_audio, last_synced_at, seen_urls_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(url) DO UPDATE SET
+               title = excluded.title,
+               quality = excluded.quality,
+               is_audio = excluded.is_audio,
+               last_synced_at = excluded.last_synced_at,
+               seen_urls_json = excluded.seen_urls_json",
+            params![
+                entry.id,
+                entry.url,
+                entry.title,
+                entry.quality,
+                entry.is_audio as i32,
+                entry.last_synced_at,
+                seen_json,
+                entry.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_watchlist(&self) -> Result<Vec<WatchlistEntry>> {
+        let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
+        let mut stmt = conn.prepare(
+            "SELECT id, url, title, quality, is_audio, last_synced_at, seen_urls_json, created_at
+             FROM watchlist ORDER BY created_at DESC",
+        )?;
+        let rows = stmt
+            .query_map([], |row| {
+                let seen_json: String = row.get(6)?;
+                let seen_urls: Vec<String> = serde_json::from_str(&seen_json).unwrap_or_default();
+                Ok(WatchlistEntry {
+                    id: row.get(0)?,
+                    url: row.get(1)?,
+                    title: row.get(2)?,
+                    quality: row.get(3)?,
+                    is_audio: row.get::<_, i32>(4)? != 0,
+                    last_synced_at: row.get(5)?,
+                    seen_urls,
+                    created_at: row.get(7)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn delete_watchlist(&self, id: &str) -> Result<()> {
+        let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
+        conn.execute("DELETE FROM watchlist WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_queue_and_watchlist_roundtrip() {
+        let db = Database::in_memory().unwrap();
+        db.upsert_queue_item("t1", r#"{"url":"https://example.com"}"#).unwrap();
+        let q = db.list_queue_items().unwrap();
+        assert_eq!(q.len(), 1);
+        assert_eq!(q[0].0, "t1");
+        db.remove_queue_item("t1").unwrap();
+        assert!(db.list_queue_items().unwrap().is_empty());
+
+        let w = WatchlistEntry {
+            id: "w1".into(),
+            url: "https://youtube.com/@test".into(),
+            title: "Test Channel".into(),
+            quality: "1080p".into(),
+            is_audio: false,
+            last_synced_at: None,
+            seen_urls: vec!["https://youtube.com/watch?v=1".into()],
+            created_at: Utc::now().to_rfc3339(),
+        };
+        db.upsert_watchlist(&w).unwrap();
+        let list = db.list_watchlist().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].seen_urls.len(), 1);
+        db.delete_watchlist("w1").unwrap();
+        assert!(db.list_watchlist().unwrap().is_empty());
     }
 }

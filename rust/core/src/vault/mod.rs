@@ -251,18 +251,13 @@ pub fn encrypt_file_with_key(
     Ok(())
 }
 
-/// Decrypt a vault container (v2 `SVLT` or v3 `SVL2`) with an explicit key.
-///
-/// v3 verifies the declared plaintext length, so a truncated container is rejected
-/// instead of silently yielding less data.
-pub fn decrypt_file_with_key(
-    source_path: &Path,
-    dest_path: &Path,
+/// Decrypt an encrypted vault stream using `key`, writing plaintext to `writer`.
+fn decrypt_stream_with_key(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
     key: &[u8; 32],
 ) -> Result<()> {
     let cipher = cipher_from_key(key);
-    let mut reader =
-        fs::File::open(source_path).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
 
     let mut magic = [0u8; 4];
     reader
@@ -281,6 +276,84 @@ pub fn decrypt_file_with_key(
         return Err(SnapSaveError::Vault("invalid vault file header".into()));
     };
 
+    let cipher_chunk_max = CHUNK_SIZE + TAG_LEN;
+    let mut nonce_buf = [0u8; NONCE_LEN];
+    let mut cipher_buf = vec![0u8; cipher_chunk_max];
+    let mut index: u64 = 0;
+    let mut written: u64 = 0;
+
+    loop {
+        match reader.read_exact(&mut nonce_buf) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(SnapSaveError::Vault(e.to_string())),
+        }
+
+        let nonce = Nonce::from(nonce_buf);
+        let bytes_read = read_up_to(reader, &mut cipher_buf)?;
+        if bytes_read == 0 {
+            return Err(SnapSaveError::Vault(
+                "truncated vault file: nonce without ciphertext".into(),
+            ));
+        }
+
+        let aad = chunk_aad(index);
+        let plaintext = if bound_chunks {
+            cipher.decrypt(
+                &nonce,
+                Payload {
+                    msg: &cipher_buf[..bytes_read],
+                    aad: &aad,
+                },
+            )
+        } else {
+            cipher.decrypt(&nonce, &cipher_buf[..bytes_read])
+        }
+        .map_err(|_| {
+            SnapSaveError::Vault(
+                "vault data failed authentication (wrong key or tampered file)".into(),
+            )
+        })?;
+
+        writer
+            .write_all(&plaintext)
+            .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+        written += plaintext.len() as u64;
+        index += 1;
+    }
+
+    if let Some(expected) = declared_len {
+        if written != expected {
+            return Err(SnapSaveError::Vault(format!(
+                "vault file is truncated: expected {} bytes, recovered {}",
+                expected, written
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Decrypt a vault container directly into memory without writing plaintext to disk.
+pub fn decrypt_to_bytes_with_key(source_path: &Path, key: &[u8; 32]) -> Result<Vec<u8>> {
+    let mut reader =
+        fs::File::open(source_path).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+    let mut out = Vec::new();
+    decrypt_stream_with_key(&mut reader, &mut out, key)?;
+    Ok(out)
+}
+
+/// Decrypt a vault container (v2 `SVLT` or v3 `SVL2`) with an explicit key.
+///
+/// v3 verifies the declared plaintext length, so a truncated container is rejected
+/// instead of silently yielding less data.
+pub fn decrypt_file_with_key(
+    source_path: &Path,
+    dest_path: &Path,
+    key: &[u8; 32],
+) -> Result<()> {
+    let mut reader =
+        fs::File::open(source_path).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
+
     if let Some(parent) = dest_path.parent() {
         fs::create_dir_all(parent).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
     }
@@ -289,63 +362,7 @@ pub fn decrypt_file_with_key(
     let mut writer =
         fs::File::create(&tmp_path).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
 
-    let cipher_chunk_max = CHUNK_SIZE + TAG_LEN;
-    let mut nonce_buf = [0u8; NONCE_LEN];
-    let mut cipher_buf = vec![0u8; cipher_chunk_max];
-    let mut index: u64 = 0;
-    let mut written: u64 = 0;
-
-    let result = (|| -> Result<()> {
-        loop {
-            match reader.read_exact(&mut nonce_buf) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(e) => return Err(SnapSaveError::Vault(e.to_string())),
-            }
-
-            let nonce = Nonce::from(nonce_buf);
-            let bytes_read = read_up_to(&mut reader, &mut cipher_buf)?;
-            if bytes_read == 0 {
-                return Err(SnapSaveError::Vault(
-                    "truncated vault file: nonce without ciphertext".into(),
-                ));
-            }
-
-            let aad = chunk_aad(index);
-            let plaintext = if bound_chunks {
-                cipher.decrypt(
-                    &nonce,
-                    Payload {
-                        msg: &cipher_buf[..bytes_read],
-                        aad: &aad,
-                    },
-                )
-            } else {
-                cipher.decrypt(&nonce, &cipher_buf[..bytes_read])
-            }
-            .map_err(|_| {
-                SnapSaveError::Vault(
-                    "vault data failed authentication (wrong key or tampered file)".into(),
-                )
-            })?;
-
-            writer
-                .write_all(&plaintext)
-                .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-            written += plaintext.len() as u64;
-            index += 1;
-        }
-
-        if let Some(expected) = declared_len {
-            if written != expected {
-                return Err(SnapSaveError::Vault(format!(
-                    "vault file is truncated: expected {} bytes, recovered {}",
-                    expected, written
-                )));
-            }
-        }
-        Ok(())
-    })();
+    let result = decrypt_stream_with_key(&mut reader, &mut writer, key);
 
     if let Err(e) = result {
         drop(writer);
@@ -516,6 +533,16 @@ impl VaultManager {
                 .current_key()
                 .ok_or_else(|| SnapSaveError::Vault("Vault is locked. Unlock with PIN first.".into()))?;
             decrypt_file_with_key(Path::new(&entry.encrypted_path), output_path, &key)
+        })
+    }
+
+    /// Decrypt a vault entry directly into memory without writing plaintext to disk.
+    pub fn decrypt_to_bytes(&self, entry: &VaultEntry) -> Result<Vec<u8>> {
+        self.with_cipher(|_| {
+            let key = self
+                .current_key()
+                .ok_or_else(|| SnapSaveError::Vault("Vault is locked. Unlock with PIN first.".into()))?;
+            decrypt_to_bytes_with_key(Path::new(&entry.encrypted_path), &key)
         })
     }
 
