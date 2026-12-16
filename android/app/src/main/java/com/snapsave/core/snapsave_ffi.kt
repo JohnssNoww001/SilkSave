@@ -767,6 +767,42 @@ internal open class UniffiVTableCallbackInterfaceFfiDownloadProgressListener(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -784,31 +820,67 @@ internal interface IntegrityCheckingUniffiLib : Library {
     // Integrity check functions only
     fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_cancel_download(
 ): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_check_duplicate_url(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_clear_downloads(
+): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_delete_download(
 ): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_detect_platform(
 ): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_export_history_csv(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_export_history_json(
+): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_fetch_info(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_fetch_playlist(
 ): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_list_downloads(
 ): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_pause_download(
 ): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_random_key_32(
+): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_resume_download(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_set_max_concurrent(
 ): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_set_progress_listener(
 ): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download(
 ): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download_ex(
+): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download_tracked(
 ): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_update_download_metadata(
+): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_add(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_add_ex(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_change_pin(
 ): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_decrypt(
 ): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_delete(
 ): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_export_backup(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_import_backup(
+): Short
 fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_list(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_lock(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_recover(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_status(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_unlock_key(
+): Short
+fun uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_unlock_pin(
 ): Short
 fun uniffi_snapsave_ffi_checksum_constructor_snapsaveengine_new(
 ): Short
@@ -872,31 +944,67 @@ fun uniffi_snapsave_ffi_fn_constructor_snapsaveengine_new(`dbPath`: RustBuffer.B
 ): Pointer
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_cancel_download(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_check_duplicate_url(`ptr`: Pointer,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_clear_downloads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_delete_download(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_detect_platform(`ptr`: Pointer,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_export_history_csv(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_export_history_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_fetch_info(`ptr`: Pointer,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_fetch_playlist(`ptr`: Pointer,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_list_downloads(`ptr`: Pointer,`filter`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_pause_download(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_random_key_32(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_resume_download(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_set_max_concurrent(`ptr`: Pointer,`maxConcurrent`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_set_progress_listener(`ptr`: Pointer,`listener`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_start_download(`ptr`: Pointer,`url`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_start_download_ex(`ptr`: Pointer,`streamUrl`: RustBuffer.ByValue,`originalUrl`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`quality`: RustBuffer.ByValue,`isAudio`: Byte,`thumbnail`: RustBuffer.ByValue,`proxyUrl`: RustBuffer.ByValue,`cookiesHeader`: RustBuffer.ByValue,`speedLimitKbps`: RustBuffer.ByValue,`maxRetries`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_start_download_tracked(`ptr`: Pointer,`url`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`quality`: RustBuffer.ByValue,`isAudio`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_update_download_metadata(`ptr`: Pointer,`id`: RustBuffer.ByValue,`filePath`: RustBuffer.ByValue,`fileSize`: RustBuffer.ByValue,`thumbnail`: RustBuffer.ByValue,`isVault`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_add(`ptr`: Pointer,`sourcePath`: RustBuffer.ByValue,`mediaType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_add_ex(`ptr`: Pointer,`sourcePath`: RustBuffer.ByValue,`mediaType`: RustBuffer.ByValue,`displayName`: RustBuffer.ByValue,`deleteOriginal`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_change_pin(`ptr`: Pointer,`oldPin`: RustBuffer.ByValue,`newPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_decrypt(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,`outputPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_delete(`ptr`: Pointer,`entryId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_export_backup(`ptr`: Pointer,`destPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Int
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_import_backup(`ptr`: Pointer,`srcPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Int
 fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_list(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_lock(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_recover(`ptr`: Pointer,`recoveryKey`: RustBuffer.ByValue,`newPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_unlock_key(`ptr`: Pointer,`masterKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+fun uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_unlock_pin(`ptr`: Pointer,`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 fun uniffi_snapsave_ffi_fn_init_callback_vtable_ffidownloadprogresslistener(`vtable`: UniffiVTableCallbackInterfaceFfiDownloadProgressListener,
 ): Unit
@@ -1029,13 +1137,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_cancel_download() != 23135.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_check_duplicate_url() != 37023.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_clear_downloads() != 8121.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_delete_download() != 64196.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_detect_platform() != 3970.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_export_history_csv() != 5358.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_export_history_json() != 21446.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_fetch_info() != 38585.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_fetch_playlist() != 42317.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_list_downloads() != 21381.toShort()) {
@@ -1044,7 +1167,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_pause_download() != 24908.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_random_key_32() != 37794.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_resume_download() != 35449.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_set_max_concurrent() != 60228.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_set_progress_listener() != 39353.toShort()) {
@@ -1053,10 +1182,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download() != 12250.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download_tracked() != 29647.toShort()) {
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download_ex() != 6213.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_start_download_tracked() != 43464.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_update_download_metadata() != 15293.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_add() != 49023.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_add_ex() != 30769.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_change_pin() != 49465.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_decrypt() != 58469.toShort()) {
@@ -1065,10 +1206,31 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_delete() != 3614.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_export_backup() != 63521.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_import_backup() != 28024.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_list() != 21240.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_snapsave_ffi_checksum_constructor_snapsaveengine_new() != 43235.toShort()) {
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_lock() != 38154.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_recover() != 45347.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_status() != 9073.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_unlock_key() != 12949.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_method_snapsaveengine_vault_unlock_pin() != 51614.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_snapsave_ffi_checksum_constructor_snapsaveengine_new() != 38.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_snapsave_ffi_checksum_method_ffidownloadprogresslistener_on_progress() != 9219.toShort()) {
@@ -1297,6 +1459,29 @@ public object FfiConverterULong: FfiConverter<ULong, Long> {
 /**
  * @suppress
  */
+public object FfiConverterLong: FfiConverter<Long, Long> {
+    override fun lift(value: Long): Long {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Long {
+        return buf.getLong()
+    }
+
+    override fun lower(value: Long): Long {
+        return value
+    }
+
+    override fun allocationSize(value: Long) = 8UL
+
+    override fun write(value: Long, buf: ByteBuffer) {
+        buf.putLong(value)
+    }
+}
+
+/**
+ * @suppress
+ */
 public object FfiConverterBoolean: FfiConverter<Boolean, Byte> {
     override fun lift(value: Byte): Boolean {
         return value.toInt() != 0
@@ -1496,38 +1681,70 @@ public interface SnapSaveEngineInterface {
     
     fun `cancelDownload`(`id`: kotlin.String)
     
+    fun `checkDuplicateUrl`(`url`: kotlin.String): FfiDownloadRecord?
+    
+    fun `clearDownloads`()
+    
     fun `deleteDownload`(`id`: kotlin.String)
     
     fun `detectPlatform`(`url`: kotlin.String): FfiPlatform
     
+    fun `exportHistoryCsv`(): kotlin.String
+    
+    fun `exportHistoryJson`(): kotlin.String
+    
     fun `fetchInfo`(`url`: kotlin.String): FfiMediaInfo
+    
+    fun `fetchPlaylist`(`url`: kotlin.String): FfiPlaylistInfo
     
     fun `listDownloads`(`filter`: FfiMediaType?): List<FfiDownloadRecord>
     
     fun `pauseDownload`(`id`: kotlin.String)
     
+    fun `randomKey32`(): kotlin.ByteArray
+    
     fun `resumeDownload`(`id`: kotlin.String)
+    
+    fun `setMaxConcurrent`(`maxConcurrent`: kotlin.UInt)
     
     fun `setProgressListener`(`listener`: FfiDownloadProgressListener)
     
     fun `startDownload`(`url`: kotlin.String, `outputPath`: kotlin.String): kotlin.String
     
-    /**
-     * Start a download and record it in history so the Status/Downloads screens can
-     * show it.
-     *
-     * The engine mints the id, so the row is inserted *after* the transfer is queued;
-     * progress updates that arrive before the insert are harmless no-ops.
-     */
+    fun `startDownloadEx`(`streamUrl`: kotlin.String, `originalUrl`: kotlin.String, `outputPath`: kotlin.String, `title`: kotlin.String, `quality`: kotlin.String, `isAudio`: kotlin.Boolean, `thumbnail`: kotlin.String?, `proxyUrl`: kotlin.String?, `cookiesHeader`: kotlin.String?, `speedLimitKbps`: kotlin.ULong?, `maxRetries`: kotlin.UInt?): kotlin.String
+    
     fun `startDownloadTracked`(`url`: kotlin.String, `outputPath`: kotlin.String, `title`: kotlin.String, `quality`: kotlin.String, `isAudio`: kotlin.Boolean): kotlin.String
     
+    fun `updateDownloadMetadata`(`id`: kotlin.String, `filePath`: kotlin.String?, `fileSize`: kotlin.ULong?, `thumbnail`: kotlin.String?, `isVault`: kotlin.Boolean)
+    
     fun `vaultAdd`(`sourcePath`: kotlin.String, `mediaType`: FfiMediaType): FfiVaultEntry
+    
+    fun `vaultAddEx`(`sourcePath`: kotlin.String, `mediaType`: FfiMediaType, `displayName`: kotlin.String?, `deleteOriginal`: kotlin.Boolean): FfiVaultAddOutcome
+    
+    fun `vaultChangePin`(`oldPin`: kotlin.String, `newPin`: kotlin.String)
     
     fun `vaultDecrypt`(`entryId`: kotlin.String, `outputPath`: kotlin.String)
     
     fun `vaultDelete`(`entryId`: kotlin.String)
     
+    fun `vaultExportBackup`(`destPath`: kotlin.String): kotlin.UInt
+    
+    fun `vaultImportBackup`(`srcPath`: kotlin.String): kotlin.UInt
+    
     fun `vaultList`(): List<FfiVaultEntry>
+    
+    fun `vaultLock`()
+    
+    fun `vaultRecover`(`recoveryKey`: kotlin.String, `newPin`: kotlin.String): FfiVaultUnlockResult
+    
+    fun `vaultStatus`(): FfiVaultStatus
+    
+    /**
+     * Unlock the vault using a master key unwrapped by Android Keystore BiometricPrompt.
+     */
+    fun `vaultUnlockKey`(`masterKey`: kotlin.ByteArray): List<FfiVaultEntry>
+    
+    fun `vaultUnlockPin`(`pin`: kotlin.String): FfiVaultUnlockResult
     
     companion object
 }
@@ -1550,6 +1767,10 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
         this.pointer = null
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
     }
+    /**
+     * Initialize the engine. `vault_dir` holds encrypted containers; its parent is used
+     * as `app_dir` for `vault.meta.json`. The vault starts locked until PIN/biometric unlock.
+     */
     constructor(`dbPath`: kotlin.String, `vaultDir`: kotlin.String, `vaultKey`: kotlin.ByteArray) :
         this(
     uniffiRustCallWithError(FfiSnapSaveException) { _status ->
@@ -1634,6 +1855,31 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
     
 
     
+    @Throws(FfiSnapSaveException::class)override fun `checkDuplicateUrl`(`url`: kotlin.String): FfiDownloadRecord? {
+            return FfiConverterOptionalTypeFfiDownloadRecord.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_check_duplicate_url(
+        it, FfiConverterString.lower(`url`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(FfiSnapSaveException::class)override fun `clearDownloads`()
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_clear_downloads(
+        it, _status)
+}
+    }
+    
+    
+
+    
     @Throws(FfiSnapSaveException::class)override fun `deleteDownload`(`id`: kotlin.String)
         = 
     callWithPointer {
@@ -1658,11 +1904,50 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
     
 
     
+    @Throws(FfiSnapSaveException::class)override fun `exportHistoryCsv`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_export_history_csv(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(FfiSnapSaveException::class)override fun `exportHistoryJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_export_history_json(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiSnapSaveException::class)override fun `fetchInfo`(`url`: kotlin.String): FfiMediaInfo {
             return FfiConverterTypeFfiMediaInfo.lift(
     callWithPointer {
     uniffiRustCallWithError(FfiSnapSaveException) { _status ->
     UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_fetch_info(
+        it, FfiConverterString.lower(`url`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(FfiSnapSaveException::class)override fun `fetchPlaylist`(`url`: kotlin.String): FfiPlaylistInfo {
+            return FfiConverterTypeFfiPlaylistInfo.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_fetch_playlist(
         it, FfiConverterString.lower(`url`),_status)
 }
     }
@@ -1695,6 +1980,18 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
     
     
 
+    override fun `randomKey32`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_random_key_32(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
     
     @Throws(FfiSnapSaveException::class)override fun `resumeDownload`(`id`: kotlin.String)
         = 
@@ -1702,6 +1999,17 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
     uniffiRustCallWithError(FfiSnapSaveException) { _status ->
     UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_resume_download(
         it, FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    override fun `setMaxConcurrent`(`maxConcurrent`: kotlin.UInt)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_set_max_concurrent(
+        it, FfiConverterUInt.lower(`maxConcurrent`),_status)
 }
     }
     
@@ -1732,13 +2040,19 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
     
 
     
-    /**
-     * Start a download and record it in history so the Status/Downloads screens can
-     * show it.
-     *
-     * The engine mints the id, so the row is inserted *after* the transfer is queued;
-     * progress updates that arrive before the insert are harmless no-ops.
-     */
+    @Throws(FfiSnapSaveException::class)override fun `startDownloadEx`(`streamUrl`: kotlin.String, `originalUrl`: kotlin.String, `outputPath`: kotlin.String, `title`: kotlin.String, `quality`: kotlin.String, `isAudio`: kotlin.Boolean, `thumbnail`: kotlin.String?, `proxyUrl`: kotlin.String?, `cookiesHeader`: kotlin.String?, `speedLimitKbps`: kotlin.ULong?, `maxRetries`: kotlin.UInt?): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_start_download_ex(
+        it, FfiConverterString.lower(`streamUrl`),FfiConverterString.lower(`originalUrl`),FfiConverterString.lower(`outputPath`),FfiConverterString.lower(`title`),FfiConverterString.lower(`quality`),FfiConverterBoolean.lower(`isAudio`),FfiConverterOptionalString.lower(`thumbnail`),FfiConverterOptionalString.lower(`proxyUrl`),FfiConverterOptionalString.lower(`cookiesHeader`),FfiConverterOptionalULong.lower(`speedLimitKbps`),FfiConverterOptionalUInt.lower(`maxRetries`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiSnapSaveException::class)override fun `startDownloadTracked`(`url`: kotlin.String, `outputPath`: kotlin.String, `title`: kotlin.String, `quality`: kotlin.String, `isAudio`: kotlin.Boolean): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -1752,6 +2066,18 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
     
 
     
+    @Throws(FfiSnapSaveException::class)override fun `updateDownloadMetadata`(`id`: kotlin.String, `filePath`: kotlin.String?, `fileSize`: kotlin.ULong?, `thumbnail`: kotlin.String?, `isVault`: kotlin.Boolean)
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_update_download_metadata(
+        it, FfiConverterString.lower(`id`),FfiConverterOptionalString.lower(`filePath`),FfiConverterOptionalULong.lower(`fileSize`),FfiConverterOptionalString.lower(`thumbnail`),FfiConverterBoolean.lower(`isVault`),_status)
+}
+    }
+    
+    
+
+    
     @Throws(FfiSnapSaveException::class)override fun `vaultAdd`(`sourcePath`: kotlin.String, `mediaType`: FfiMediaType): FfiVaultEntry {
             return FfiConverterTypeFfiVaultEntry.lift(
     callWithPointer {
@@ -1762,6 +2088,31 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
     }
     )
     }
+    
+
+    
+    @Throws(FfiSnapSaveException::class)override fun `vaultAddEx`(`sourcePath`: kotlin.String, `mediaType`: FfiMediaType, `displayName`: kotlin.String?, `deleteOriginal`: kotlin.Boolean): FfiVaultAddOutcome {
+            return FfiConverterTypeFfiVaultAddOutcome.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_add_ex(
+        it, FfiConverterString.lower(`sourcePath`),FfiConverterTypeFfiMediaType.lower(`mediaType`),FfiConverterOptionalString.lower(`displayName`),FfiConverterBoolean.lower(`deleteOriginal`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(FfiSnapSaveException::class)override fun `vaultChangePin`(`oldPin`: kotlin.String, `newPin`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_change_pin(
+        it, FfiConverterString.lower(`oldPin`),FfiConverterString.lower(`newPin`),_status)
+}
+    }
+    
     
 
     
@@ -1789,12 +2140,103 @@ open class SnapSaveEngine: Disposable, AutoCloseable, SnapSaveEngineInterface
     
 
     
+    @Throws(FfiSnapSaveException::class)override fun `vaultExportBackup`(`destPath`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_export_backup(
+        it, FfiConverterString.lower(`destPath`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(FfiSnapSaveException::class)override fun `vaultImportBackup`(`srcPath`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_import_backup(
+        it, FfiConverterString.lower(`srcPath`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(FfiSnapSaveException::class)override fun `vaultList`(): List<FfiVaultEntry> {
             return FfiConverterSequenceTypeFfiVaultEntry.lift(
     callWithPointer {
     uniffiRustCallWithError(FfiSnapSaveException) { _status ->
     UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_list(
         it, _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `vaultLock`()
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_lock(
+        it, _status)
+}
+    }
+    
+    
+
+    
+    @Throws(FfiSnapSaveException::class)override fun `vaultRecover`(`recoveryKey`: kotlin.String, `newPin`: kotlin.String): FfiVaultUnlockResult {
+            return FfiConverterTypeFfiVaultUnlockResult.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_recover(
+        it, FfiConverterString.lower(`recoveryKey`),FfiConverterString.lower(`newPin`),_status)
+}
+    }
+    )
+    }
+    
+
+    override fun `vaultStatus`(): FfiVaultStatus {
+            return FfiConverterTypeFfiVaultStatus.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_status(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Unlock the vault using a master key unwrapped by Android Keystore BiometricPrompt.
+     */
+    @Throws(FfiSnapSaveException::class)override fun `vaultUnlockKey`(`masterKey`: kotlin.ByteArray): List<FfiVaultEntry> {
+            return FfiConverterSequenceTypeFfiVaultEntry.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_unlock_key(
+        it, FfiConverterByteArray.lower(`masterKey`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(FfiSnapSaveException::class)override fun `vaultUnlockPin`(`pin`: kotlin.String): FfiVaultUnlockResult {
+            return FfiConverterTypeFfiVaultUnlockResult.lift(
+    callWithPointer {
+    uniffiRustCallWithError(FfiSnapSaveException) { _status ->
+    UniffiLib.INSTANCE.uniffi_snapsave_ffi_fn_method_snapsaveengine_vault_unlock_pin(
+        it, FfiConverterString.lower(`pin`),_status)
 }
     }
     )
@@ -1972,7 +2414,9 @@ data class FfiMediaFormat (
     var `fileSize`: kotlin.ULong?, 
     var `width`: kotlin.UInt?, 
     var `height`: kotlin.UInt?, 
-    var `bitrate`: kotlin.UInt?
+    var `bitrate`: kotlin.UInt?, 
+    var `needsMux`: kotlin.Boolean, 
+    var `audioUrl`: kotlin.String?
 ) {
     
     companion object
@@ -1993,6 +2437,8 @@ public object FfiConverterTypeFfiMediaFormat: FfiConverterRustBuffer<FfiMediaFor
             FfiConverterOptionalUInt.read(buf),
             FfiConverterOptionalUInt.read(buf),
             FfiConverterOptionalUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -2005,7 +2451,9 @@ public object FfiConverterTypeFfiMediaFormat: FfiConverterRustBuffer<FfiMediaFor
             FfiConverterOptionalULong.allocationSize(value.`fileSize`) +
             FfiConverterOptionalUInt.allocationSize(value.`width`) +
             FfiConverterOptionalUInt.allocationSize(value.`height`) +
-            FfiConverterOptionalUInt.allocationSize(value.`bitrate`)
+            FfiConverterOptionalUInt.allocationSize(value.`bitrate`) +
+            FfiConverterBoolean.allocationSize(value.`needsMux`) +
+            FfiConverterOptionalString.allocationSize(value.`audioUrl`)
     )
 
     override fun write(value: FfiMediaFormat, buf: ByteBuffer) {
@@ -2018,6 +2466,8 @@ public object FfiConverterTypeFfiMediaFormat: FfiConverterRustBuffer<FfiMediaFor
             FfiConverterOptionalUInt.write(value.`width`, buf)
             FfiConverterOptionalUInt.write(value.`height`, buf)
             FfiConverterOptionalUInt.write(value.`bitrate`, buf)
+            FfiConverterBoolean.write(value.`needsMux`, buf)
+            FfiConverterOptionalString.write(value.`audioUrl`, buf)
     }
 }
 
@@ -2075,6 +2525,142 @@ public object FfiConverterTypeFfiMediaInfo: FfiConverterRustBuffer<FfiMediaInfo>
 
 
 
+data class FfiPlaylistEntry (
+    var `index`: kotlin.UInt, 
+    var `id`: kotlin.String, 
+    var `title`: kotlin.String, 
+    var `url`: kotlin.String, 
+    var `duration`: kotlin.ULong?, 
+    var `thumbnail`: kotlin.String?, 
+    var `uploader`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPlaylistEntry: FfiConverterRustBuffer<FfiPlaylistEntry> {
+    override fun read(buf: ByteBuffer): FfiPlaylistEntry {
+        return FfiPlaylistEntry(
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPlaylistEntry) = (
+            FfiConverterUInt.allocationSize(value.`index`) +
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`url`) +
+            FfiConverterOptionalULong.allocationSize(value.`duration`) +
+            FfiConverterOptionalString.allocationSize(value.`thumbnail`) +
+            FfiConverterOptionalString.allocationSize(value.`uploader`)
+    )
+
+    override fun write(value: FfiPlaylistEntry, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`index`, buf)
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`url`, buf)
+            FfiConverterOptionalULong.write(value.`duration`, buf)
+            FfiConverterOptionalString.write(value.`thumbnail`, buf)
+            FfiConverterOptionalString.write(value.`uploader`, buf)
+    }
+}
+
+
+
+data class FfiPlaylistInfo (
+    var `platform`: FfiPlatform, 
+    var `title`: kotlin.String, 
+    var `uploader`: kotlin.String?, 
+    var `url`: kotlin.String, 
+    var `entryCount`: kotlin.UInt, 
+    var `entries`: List<FfiPlaylistEntry>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPlaylistInfo: FfiConverterRustBuffer<FfiPlaylistInfo> {
+    override fun read(buf: ByteBuffer): FfiPlaylistInfo {
+        return FfiPlaylistInfo(
+            FfiConverterTypeFfiPlatform.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceTypeFfiPlaylistEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiPlaylistInfo) = (
+            FfiConverterTypeFfiPlatform.allocationSize(value.`platform`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`uploader`) +
+            FfiConverterString.allocationSize(value.`url`) +
+            FfiConverterUInt.allocationSize(value.`entryCount`) +
+            FfiConverterSequenceTypeFfiPlaylistEntry.allocationSize(value.`entries`)
+    )
+
+    override fun write(value: FfiPlaylistInfo, buf: ByteBuffer) {
+            FfiConverterTypeFfiPlatform.write(value.`platform`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`uploader`, buf)
+            FfiConverterString.write(value.`url`, buf)
+            FfiConverterUInt.write(value.`entryCount`, buf)
+            FfiConverterSequenceTypeFfiPlaylistEntry.write(value.`entries`, buf)
+    }
+}
+
+
+
+data class FfiVaultAddOutcome (
+    var `entry`: FfiVaultEntry, 
+    var `shredded`: kotlin.Boolean, 
+    var `shredNote`: kotlin.String?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiVaultAddOutcome: FfiConverterRustBuffer<FfiVaultAddOutcome> {
+    override fun read(buf: ByteBuffer): FfiVaultAddOutcome {
+        return FfiVaultAddOutcome(
+            FfiConverterTypeFfiVaultEntry.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiVaultAddOutcome) = (
+            FfiConverterTypeFfiVaultEntry.allocationSize(value.`entry`) +
+            FfiConverterBoolean.allocationSize(value.`shredded`) +
+            FfiConverterOptionalString.allocationSize(value.`shredNote`)
+    )
+
+    override fun write(value: FfiVaultAddOutcome, buf: ByteBuffer) {
+            FfiConverterTypeFfiVaultEntry.write(value.`entry`, buf)
+            FfiConverterBoolean.write(value.`shredded`, buf)
+            FfiConverterOptionalString.write(value.`shredNote`, buf)
+    }
+}
+
+
+
 data class FfiVaultEntry (
     var `id`: kotlin.String, 
     var `originalName`: kotlin.String, 
@@ -2122,6 +2708,82 @@ public object FfiConverterTypeFfiVaultEntry: FfiConverterRustBuffer<FfiVaultEntr
             FfiConverterULong.write(value.`fileSize`, buf)
             FfiConverterOptionalString.write(value.`thumbnail`, buf)
             FfiConverterString.write(value.`addedAt`, buf)
+    }
+}
+
+
+
+data class FfiVaultStatus (
+    var `initialized`: kotlin.Boolean, 
+    var `unlocked`: kotlin.Boolean, 
+    var `failedAttempts`: kotlin.UInt, 
+    var `lockoutRemainingSecs`: kotlin.Long
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiVaultStatus: FfiConverterRustBuffer<FfiVaultStatus> {
+    override fun read(buf: ByteBuffer): FfiVaultStatus {
+        return FfiVaultStatus(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiVaultStatus) = (
+            FfiConverterBoolean.allocationSize(value.`initialized`) +
+            FfiConverterBoolean.allocationSize(value.`unlocked`) +
+            FfiConverterUInt.allocationSize(value.`failedAttempts`) +
+            FfiConverterLong.allocationSize(value.`lockoutRemainingSecs`)
+    )
+
+    override fun write(value: FfiVaultStatus, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`initialized`, buf)
+            FfiConverterBoolean.write(value.`unlocked`, buf)
+            FfiConverterUInt.write(value.`failedAttempts`, buf)
+            FfiConverterLong.write(value.`lockoutRemainingSecs`, buf)
+    }
+}
+
+
+
+data class FfiVaultUnlockResult (
+    var `entries`: List<FfiVaultEntry>, 
+    var `recoveryKey`: kotlin.String?, 
+    var `unlockedKey`: kotlin.ByteArray
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiVaultUnlockResult: FfiConverterRustBuffer<FfiVaultUnlockResult> {
+    override fun read(buf: ByteBuffer): FfiVaultUnlockResult {
+        return FfiVaultUnlockResult(
+            FfiConverterSequenceTypeFfiVaultEntry.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiVaultUnlockResult) = (
+            FfiConverterSequenceTypeFfiVaultEntry.allocationSize(value.`entries`) +
+            FfiConverterOptionalString.allocationSize(value.`recoveryKey`) +
+            FfiConverterByteArray.allocationSize(value.`unlockedKey`)
+    )
+
+    override fun write(value: FfiVaultUnlockResult, buf: ByteBuffer) {
+            FfiConverterSequenceTypeFfiVaultEntry.write(value.`entries`, buf)
+            FfiConverterOptionalString.write(value.`recoveryKey`, buf)
+            FfiConverterByteArray.write(value.`unlockedKey`, buf)
     }
 }
 
@@ -2610,6 +3272,38 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeFfiDownloadRecord: FfiConverterRustBuffer<FfiDownloadRecord?> {
+    override fun read(buf: ByteBuffer): FfiDownloadRecord? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiDownloadRecord.read(buf)
+    }
+
+    override fun allocationSize(value: FfiDownloadRecord?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiDownloadRecord.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiDownloadRecord?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiDownloadRecord.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiMediaType: FfiConverterRustBuffer<FfiMediaType?> {
     override fun read(buf: ByteBuffer): FfiMediaType? {
         if (buf.get().toInt() == 0) {
@@ -2688,6 +3382,34 @@ public object FfiConverterSequenceTypeFfiMediaFormat: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiMediaFormat.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiPlaylistEntry: FfiConverterRustBuffer<List<FfiPlaylistEntry>> {
+    override fun read(buf: ByteBuffer): List<FfiPlaylistEntry> {
+        val len = buf.getInt()
+        return List<FfiPlaylistEntry>(len) {
+            FfiConverterTypeFfiPlaylistEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiPlaylistEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiPlaylistEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiPlaylistEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiPlaylistEntry.write(it, buf)
         }
     }
 }

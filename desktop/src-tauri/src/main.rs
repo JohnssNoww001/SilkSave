@@ -773,12 +773,29 @@ async fn execute_download_job(app: AppHandle, spec: DownloadJobSpec) {
         .await
         {
             Ok(real_size) => {
-                let out_str = out_path.to_string_lossy().into_owned();
+                let mut out_str = out_path.to_string_lossy().into_owned();
+                let mut final_speed = "Done".to_string();
+                let mut display_name = spec.filename.clone();
+                let mut in_vault = false;
+                if spec.save_to_vault {
+                    match tools::encrypt_path_to_vault_ex(&state.vault_manager, &out_path, &state.vault_dir, true) {
+                        Ok(outcome) => {
+                            final_speed = "Vault Locked".to_string();
+                            display_name = format!("🔐 {}", spec.filename);
+                            in_vault = true;
+                            out_str = outcome.entry.encrypted_path;
+                        }
+                        Err(e) => {
+                            system::log_app_event(&state.app_dir, "WARN", &format!("Auto-vault failed: {}", e));
+                            final_speed = "Saved (Vault Locked)".into();
+                        }
+                    }
+                }
                 let _ = db.update_download_metadata(
                     &tid,
                     Some(&out_str),
                     spec.thumbnail.as_deref(),
-                    false,
+                    in_vault,
                 );
                 let _ = db.update_download_progress(&tid, real_size, Some(real_size));
                 let _ = db.update_download_status(&tid, DownloadStatus::Completed, Some(chrono::Utc::now()));
@@ -791,14 +808,14 @@ async fn execute_download_job(app: AppHandle, spec: DownloadJobSpec) {
                         progress: 100.0,
                         downloaded_str: format_bytes_human(real_size),
                         total_str: format_bytes_human(real_size),
-                        speed: "Done".into(),
+                        speed: final_speed,
                         eta: "--".into(),
-                        filename: Some(spec.filename.clone()),
+                        filename: Some(display_name.clone()),
                         file_size: Some(real_size),
                         error: None,
                     },
                 );
-                send_completion_notification(&app, &state.app_dir, "Stream Captured", &spec.filename);
+                send_completion_notification(&app, &state.app_dir, "Stream Captured", &display_name);
             }
             Err(err_msg) => {
                 let paused = is_job_pause_requested(&app, &tid).await;
@@ -843,6 +860,9 @@ async fn execute_download_job(app: AppHandle, spec: DownloadJobSpec) {
         let fname_cb = spec.filename.clone();
         let thumb_cb = spec.thumbnail.clone();
         let app_dir_cb = state.app_dir.clone();
+        let save_vault_cb = spec.save_to_vault;
+        let vm_cb = Arc::clone(&state.vault_manager);
+        let vdir_cb = state.vault_dir.clone();
 
         let progress_cb: ProgressCallback = Arc::new(move |p: DownloadProgress| {
             let _ = db_cb.update_download_progress(&tid_cb, p.downloaded_bytes, p.total_bytes);
@@ -850,7 +870,7 @@ async fn execute_download_job(app: AppHandle, spec: DownloadJobSpec) {
                 Some(total) if total > 0 => (p.downloaded_bytes as f64 / total as f64 * 100.0).min(100.0),
                 _ => 0.0,
             };
-            let speed_str = if p.speed_bps > 0 {
+            let mut speed_str = if p.speed_bps > 0 {
                 format!("{}/s", format_bytes_human(p.speed_bps))
             } else {
                 "--".into()
@@ -894,11 +914,28 @@ async fn execute_download_job(app: AppHandle, spec: DownloadJobSpec) {
                     st.queue_notify.notify_one();
                 });
             }
+            let mut emitted_fname = fname_cb.clone();
             let real_size = if p.status == DownloadStatus::Completed {
-                let p_str = out_path_verify.to_string_lossy().into_owned();
-                let _ = db_cb.update_download_metadata(&tid_cb, Some(&p_str), thumb_cb.as_deref(), false);
-                send_completion_notification(&app_cb, &app_dir_cb, "Download Complete", &fname_cb);
-                std::fs::metadata(&out_path_verify).ok().map(|m| m.len())
+                let sz = std::fs::metadata(&out_path_verify).ok().map(|m| m.len());
+                let mut p_str = out_path_verify.to_string_lossy().into_owned();
+                let mut in_vault = false;
+                if save_vault_cb {
+                    match tools::encrypt_path_to_vault_ex(&vm_cb, &out_path_verify, &vdir_cb, true) {
+                        Ok(outcome) => {
+                            speed_str = "Vault Locked".to_string();
+                            emitted_fname = format!("🔐 {}", fname_cb);
+                            in_vault = true;
+                            p_str = outcome.entry.encrypted_path;
+                        }
+                        Err(e) => {
+                            system::log_app_event(&app_dir_cb, "WARN", &format!("Auto-vault failed: {}", e));
+                            speed_str = "Saved (Vault Locked)".into();
+                        }
+                    }
+                }
+                let _ = db_cb.update_download_metadata(&tid_cb, Some(&p_str), thumb_cb.as_deref(), in_vault);
+                send_completion_notification(&app_cb, &app_dir_cb, "Download Complete", &emitted_fname);
+                sz.or(p.total_bytes)
             } else {
                 p.total_bytes
             };
@@ -912,7 +949,7 @@ async fn execute_download_job(app: AppHandle, spec: DownloadJobSpec) {
                     total_str: p.total_bytes.map(format_bytes_human).unwrap_or_else(|| "...".into()),
                     speed: speed_str,
                     eta: "--".into(),
-                    filename: Some(fname_cb.clone()),
+                    filename: Some(emitted_fname),
                     file_size: real_size,
                     error: if p.status == DownloadStatus::Failed {
                         Some("Direct stream download failed".into())
@@ -1326,12 +1363,15 @@ async fn run_ytdlp_download(
                 let mut saved_path_str = final_path.to_string_lossy().into_owned();
 
                 if spec.save_to_vault {
-                    match tools::encrypt_path_to_vault(&vault_manager, &final_path, &vault_dir, true) {
-                        Ok(entry) => {
+                    match tools::encrypt_path_to_vault_ex(&vault_manager, &final_path, &vault_dir, true) {
+                        Ok(outcome) => {
                             final_speed = "Vault Locked".to_string();
                             display_name = format!("🔐 {}", real_name);
                             in_vault = true;
-                            saved_path_str = entry.encrypted_path;
+                            saved_path_str = outcome.entry.encrypted_path;
+                            if let Some(note) = outcome.shred_note {
+                                system::log_app_event(&app_dir, "WARN", &format!("Auto-vault shred: {}", note));
+                            }
                         }
                         Err(e) => {
                             system::log_app_event(&app_dir, "WARN", &format!("Auto-vault failed (unlock vault first): {}", e));
@@ -2159,7 +2199,7 @@ async fn encrypt_to_vault(
     file_path: Option<String>,
     delete_original: bool,
     state: State<'_, AppState>,
-) -> CmdResult<VaultEntry> {
+) -> CmdResult<tools::VaultAddOutcome> {
     let chosen_path = if let Some(p) = file_path.filter(|s| !s.trim().is_empty()) {
         PathBuf::from(p)
     } else {
@@ -2170,7 +2210,22 @@ async fn encrypt_to_vault(
             .ok_or_else(|| "No file selected".to_string())?;
         picked.path().to_path_buf()
     };
-    tools::encrypt_path_to_vault(&state.vault_manager, &chosen_path, &state.vault_dir, delete_original)
+    let vm = Arc::clone(&state.vault_manager);
+    let vdir = state.vault_dir.clone();
+    let src_for_work = chosen_path.clone();
+    let outcome = tokio::task::spawn_blocking(move || {
+        tools::encrypt_path_to_vault_ex(&vm, &src_for_work, &vdir, delete_original)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    if outcome.shredded {
+        let src_str = chosen_path.to_string_lossy().into_owned();
+        let _ = state
+            .db
+            .mark_vaulted_by_file_path(&src_str, &outcome.entry.encrypted_path);
+    }
+    Ok(outcome)
 }
 
 #[tauri::command]
@@ -2178,14 +2233,26 @@ fn encrypt_saved_download_to_vault(
     filename: String,
     delete_original: bool,
     state: State<'_, AppState>,
-) -> CmdResult<VaultEntry> {
+) -> CmdResult<tools::VaultAddOutcome> {
     let downloads_dir = settings::resolve_downloads_dir(&state.app_dir);
     let clean_name = filename.trim_start_matches("🔐 ").trim();
     let safe_name = Path::new(clean_name)
         .file_name()
         .ok_or_else(|| "Invalid filename".to_string())?;
     let source = downloads_dir.join(safe_name);
-    tools::encrypt_path_to_vault(&state.vault_manager, &source, &state.vault_dir, delete_original)
+    let outcome = tools::encrypt_path_to_vault_ex(
+        &state.vault_manager,
+        &source,
+        &state.vault_dir,
+        delete_original,
+    )?;
+    if outcome.shredded {
+        let src_str = source.to_string_lossy().into_owned();
+        let _ = state
+            .db
+            .mark_vaulted_by_file_path(&src_str, &outcome.entry.encrypted_path);
+    }
+    Ok(outcome)
 }
 
 #[tauri::command]

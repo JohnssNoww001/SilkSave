@@ -88,11 +88,26 @@ pub fn secure_delete_file(path: &Path) -> Result<()> {
     if !path.exists() {
         return Ok(());
     }
+    if let Ok(meta) = fs::metadata(path) {
+        let mut perms = meta.permissions();
+        if perms.readonly() {
+            perms.set_readonly(false);
+            let _ = fs::set_permissions(path, perms);
+        }
+    }
     let len = fs::metadata(path)
         .map_err(|e| SnapSaveError::Vault(e.to_string()))?
         .len();
     if len > 0 {
-        if let Ok(mut file) = OpenOptions::new().write(true).open(path) {
+        let mut opts = OpenOptions::new();
+        opts.write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // Allow concurrent readers/deleters (e.g. Defender/Explorer) while overwriting.
+            opts.share_mode(0x7);
+        }
+        if let Ok(mut file) = opts.open(path) {
             let chunk_cap = 64 * 1024usize;
             let mut noise = vec![0u8; chunk_cap];
             let zeros = vec![0u8; chunk_cap];
@@ -123,7 +138,26 @@ pub fn secure_delete_file(path: &Path) -> Result<()> {
             let _ = file.sync_all();
         }
     }
-    fs::remove_file(path).map_err(|e| SnapSaveError::Vault(e.to_string()))
+    let mut last_err = None;
+    for attempt in 0..6 {
+        match fs::remove_file(path) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                if !path.exists() {
+                    return Ok(());
+                }
+                last_err = Some(e);
+                if attempt < 5 {
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+            }
+        }
+    }
+    Err(SnapSaveError::Vault(
+        last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "Failed to remove file".into()),
+    ))
 }
 
 /// Build a cipher from a raw 32-byte key.
@@ -407,7 +441,11 @@ impl VaultManager {
             .map_err(|e| SnapSaveError::Vault(e.to_string()))?;
         let cipher = guard
             .as_ref()
-            .ok_or_else(|| SnapSaveError::Vault("Vault is locked. Unlock with PIN first.".into()))?;
+            .ok_or_else(|| {
+                SnapSaveError::Vault(
+                    "Vault is locked — unlock it first (it auto-locks after a period of inactivity)".into(),
+                )
+            })?;
         f(cipher)
     }
 
@@ -424,12 +462,23 @@ impl VaultManager {
         media_type: MediaType,
         thumbnail: Option<String>,
     ) -> Result<VaultEntry> {
-        fs::create_dir_all(vault_dir).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
-
         let original_name = source_path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "unknown".into());
+        self.encrypt_file_named(source_path, vault_dir, media_type, thumbnail, &original_name)
+    }
+
+    /// Encrypt a file and store it in `vault_dir` under an explicit display name.
+    pub fn encrypt_file_named(
+        &self,
+        source_path: &Path,
+        vault_dir: &Path,
+        media_type: MediaType,
+        thumbnail: Option<String>,
+        original_name: &str,
+    ) -> Result<VaultEntry> {
+        fs::create_dir_all(vault_dir).map_err(|e| SnapSaveError::Vault(e.to_string()))?;
 
         let file_size = fs::metadata(source_path)
             .map_err(|e| SnapSaveError::Vault(e.to_string()))?
@@ -447,7 +496,7 @@ impl VaultManager {
 
         let entry = VaultEntry {
             id: Uuid::new_v4().to_string(),
-            original_name,
+            original_name: original_name.to_string(),
             encrypted_path: encrypted_path.to_string_lossy().into_owned(),
             media_type,
             file_size,

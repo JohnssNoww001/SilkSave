@@ -529,6 +529,25 @@ pub fn encrypt_path_to_vault(
     vault_dir: &Path,
     delete_original: bool,
 ) -> Result<VaultEntry, String> {
+    encrypt_path_to_vault_ex(vault_manager, source_path, vault_dir, delete_original)
+        .map(|outcome| outcome.entry)
+}
+
+/// Outcome of a vault add, including what happened to the original file.
+/// `shredded` is only ever true when the source file is really gone from disk.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct VaultAddOutcome {
+    pub entry: VaultEntry,
+    pub shredded: bool,
+    pub shred_note: Option<String>,
+}
+
+pub fn encrypt_path_to_vault_ex(
+    vault_manager: &Arc<VaultManager>,
+    source_path: &Path,
+    vault_dir: &Path,
+    delete_original: bool,
+) -> Result<VaultAddOutcome, String> {
     if !source_path.exists() {
         return Err("Source file does not exist.".into());
     }
@@ -536,10 +555,54 @@ pub fn encrypt_path_to_vault(
     let entry = vault_manager
         .encrypt_file(source_path, vault_dir, mtype, None)
         .map_err(|e| e.to_string())?;
-    if delete_original {
-        let _ = secure_delete_file(source_path);
+
+    if !delete_original {
+        return Ok(VaultAddOutcome {
+            entry,
+            shredded: false,
+            shred_note: None,
+        });
     }
-    Ok(entry)
+
+    // Media players, antivirus scanners and the shell indexer commonly hold a freshly
+    // downloaded or just-played file open without FILE_SHARE_DELETE, so a single delete
+    // attempt right after playback fails with a sharing violation. Retry briefly before
+    // giving up and saying so, instead of failing silently.
+    let mut last_err: Option<String> = None;
+    for attempt in 0..3 {
+        match secure_delete_file(source_path) {
+            Ok(()) => {
+                last_err = None;
+                break;
+            }
+            Err(e) => {
+                last_err = Some(e.to_string());
+                if attempt < 2 {
+                    std::thread::sleep(std::time::Duration::from_millis(700));
+                }
+            }
+        }
+    }
+
+    let shredded = !source_path.exists();
+    let shred_note = if shredded {
+        None
+    } else {
+        Some(format!(
+            "Original kept: \"{}\" is still open in another program (or Windows refused the delete{}). Close it and delete the file manually.",
+            source_path.display(),
+            last_err
+                .as_ref()
+                .map(|e| format!(": {e}"))
+                .unwrap_or_default()
+        ))
+    };
+
+    Ok(VaultAddOutcome {
+        entry,
+        shredded,
+        shred_note,
+    })
 }
 
 fn infer_quality_from_url(raw: &str) -> String {

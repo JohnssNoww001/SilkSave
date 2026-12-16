@@ -17,7 +17,7 @@ use crate::models::*;
 const MAX_CONCURRENT: usize = 3;
 
 /// Maximum number of retries per download attempt.
-const MAX_RETRIES: u32 = 3;
+const DEFAULT_MAX_RETRIES: u32 = 3;
 
 /// Minimum file size (bytes) to consider splitting into parallel chunks.
 const CHUNK_SPLIT_THRESHOLD: u64 = 10 * 1024 * 1024; // 10 MiB
@@ -25,11 +25,18 @@ const CHUNK_SPLIT_THRESHOLD: u64 = 10 * 1024 * 1024; // 10 MiB
 /// Size of each parallel chunk.
 const CHUNK_SIZE: u64 = 2 * 1024 * 1024; // 2 MiB
 
-/// Buffer size for streaming writes.
-const STREAM_BUF: usize = 64 * 1024; // 64 KiB
-
 /// Progress callback type.
 pub type ProgressCallback = Arc<dyn Fn(DownloadProgress) + Send + Sync>;
+
+/// Per-transfer network & throttling options (used on Android & Desktop).
+#[derive(Debug, Clone, Default)]
+pub struct DownloadNetworkOptions {
+    pub proxy_url: Option<String>,
+    pub cookies_header: Option<String>,
+    pub speed_limit_kbps: Option<u64>,
+    pub max_retries: Option<u32>,
+    pub extra_headers: HashMap<String, String>,
+}
 
 // ── Task tracking ──────────────────────────────────────────────────
 
@@ -51,14 +58,18 @@ struct DownloadTask {
 pub struct DownloadEngine {
     client: Client,
     tasks: Arc<Mutex<HashMap<String, DownloadTask>>>,
-    semaphore: Arc<Semaphore>,
+    semaphore: Arc<Mutex<Arc<Semaphore>>>,
 }
 
 impl DownloadEngine {
     /// Create a new download engine.
     pub fn new() -> Self {
+        Self::with_max_concurrent(MAX_CONCURRENT)
+    }
+
+    pub fn with_max_concurrent(max_concurrent: usize) -> Self {
         let client = Client::builder()
-            .user_agent("SnapSave/1.0")
+            .user_agent("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
             .timeout(Duration::from_secs(300))
             .connect_timeout(Duration::from_secs(15))
             .build()
@@ -67,17 +78,62 @@ impl DownloadEngine {
         Self {
             client,
             tasks: Arc::new(Mutex::new(HashMap::new())),
-            semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT)),
+            semaphore: Arc::new(Mutex::new(Arc::new(Semaphore::new(max_concurrent.clamp(1, 8))))),
         }
     }
 
-    /// Start downloading `url` → `output_path`, sending progress via
-    /// `progress`.  Returns the download ID.
+    /// Update concurrency limit for subsequent downloads.
+    pub async fn set_max_concurrent(&self, max_concurrent: usize) {
+        let mut guard = self.semaphore.lock().await;
+        *guard = Arc::new(Semaphore::new(max_concurrent.clamp(1, 8)));
+    }
+
+    fn build_client_for_opts(&self, opts: &DownloadNetworkOptions) -> Client {
+        let has_proxy = opts
+            .proxy_url
+            .as_deref()
+            .map(|p| !p.trim().is_empty())
+            .unwrap_or(false);
+        if !has_proxy {
+            return self.client.clone();
+        }
+        let mut builder = Client::builder()
+            .user_agent("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+            .timeout(Duration::from_secs(300))
+            .connect_timeout(Duration::from_secs(15));
+        if let Some(proxy_str) = opts.proxy_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Ok(proxy) = reqwest::Proxy::all(proxy_str) {
+                builder = builder.proxy(proxy);
+            }
+        }
+        builder.build().unwrap_or_else(|_| self.client.clone())
+    }
+
+    /// Start downloading `url` → `output_path`, sending progress via `progress`.
     pub async fn start_download(
+        &self,
+        url: String,
+        format: Option<&MediaFormat>,
+        output_path: PathBuf,
+        progress: ProgressCallback,
+    ) -> Result<String> {
+        self.start_download_with_options(
+            url,
+            format,
+            output_path,
+            DownloadNetworkOptions::default(),
+            progress,
+        )
+        .await
+    }
+
+    /// Start downloading `url` → `output_path` with explicit network/throttle options.
+    pub async fn start_download_with_options(
         &self,
         url: String,
         _format: Option<&MediaFormat>,
         output_path: PathBuf,
+        opts: DownloadNetworkOptions,
         progress: ProgressCallback,
     ) -> Result<String> {
         let id = Uuid::new_v4().to_string();
@@ -97,9 +153,8 @@ impl DownloadEngine {
             handle: None,
         };
 
-        // Spawn the actual download work.
-        let client = self.client.clone();
-        let sem = Arc::clone(&self.semaphore);
+        let client = self.build_client_for_opts(&opts);
+        let sem = Arc::clone(&*self.semaphore.lock().await);
         let dl_id = id.clone();
         let dl_status = Arc::clone(&status);
         let dl_downloaded = Arc::clone(&downloaded_bytes);
@@ -110,7 +165,6 @@ impl DownloadEngine {
         let dl_url = url.clone();
 
         let handle = tokio::spawn(async move {
-            // Acquire concurrency permit (waits if 3 are already running).
             let _permit = sem.acquire().await.expect("semaphore closed");
 
             *dl_status.lock().await = DownloadStatus::Downloading;
@@ -119,7 +173,7 @@ impl DownloadEngine {
             let result = if dl_url.contains(".m3u8") {
                 download_hls(&client, &dl_url, &dl_output, &dl_id, &dl_downloaded, &dl_total, &dl_status, &dl_cancel, &dl_progress).await
             } else {
-                download_with_retry(&client, &dl_url, &dl_output, &dl_id, &dl_downloaded, &dl_total, &dl_status, &dl_cancel, &dl_progress).await
+                download_with_retry(&client, &dl_url, &dl_output, &dl_id, &opts, &dl_downloaded, &dl_total, &dl_status, &dl_cancel, &dl_progress).await
             };
 
             match result {
@@ -141,7 +195,6 @@ impl DownloadEngine {
             send_progress(&dl_id, &dl_downloaded, &dl_total, &dl_status, &dl_progress).await;
         });
 
-        // Store task with handle.
         {
             let mut tasks = self.tasks.lock().await;
             let mut t = task;
@@ -201,23 +254,30 @@ impl DownloadEngine {
         *status_arc.lock().await = DownloadStatus::Downloading;
 
         let client = self.client.clone();
-        let sem = Arc::clone(&self.semaphore);
+        let sem = Arc::clone(&*self.semaphore.lock().await);
         let dl_id = id.to_string();
+        let dl_status = Arc::clone(&status_arc);
+        let dl_downloaded = Arc::clone(&downloaded_bytes_arc);
+        let dl_total = Arc::clone(&total_bytes_arc);
         let dl_cancel = new_cancel.clone();
+        let dl_progress = Arc::clone(&progress);
+        let dl_output = output_path.clone();
+        let dl_url = url.clone();
 
         let handle = tokio::spawn(async move {
             let _permit = sem.acquire().await.expect("semaphore closed");
 
             let result = download_with_retry(
                 &client,
-                &url,
-                &output_path,
+                &dl_url,
+                &dl_output,
                 &dl_id,
-                &downloaded_bytes_arc,
-                &total_bytes_arc,
-                &status_arc,
+                &DownloadNetworkOptions::default(),
+                &dl_downloaded,
+                &dl_total,
+                &dl_status,
                 &dl_cancel,
-                &progress,
+                &dl_progress,
             )
             .await;
 
@@ -300,6 +360,7 @@ async fn download_with_retry(
     url: &str,
     output_path: &Path,
     id: &str,
+    opts: &DownloadNetworkOptions,
     downloaded: &Arc<Mutex<u64>>,
     total: &Arc<Mutex<Option<u64>>>,
     status: &Arc<Mutex<DownloadStatus>>,
@@ -307,19 +368,20 @@ async fn download_with_retry(
     progress: &ProgressCallback,
 ) -> Result<()> {
     let mut last_err = None;
+    let retries = opts.max_retries.unwrap_or(DEFAULT_MAX_RETRIES).max(1);
 
-    for attempt in 0..MAX_RETRIES {
+    for attempt in 0..retries {
         if cancel.is_cancelled() {
             return Ok(());
         }
 
-        match download_streaming(client, url, output_path, id, downloaded, total, status, cancel, progress).await {
+        match download_streaming(client, url, output_path, id, opts, downloaded, total, status, cancel, progress).await {
             Ok(()) => return Ok(()),
             Err(e) => {
                 warn!(id = %id, attempt, error = %e, "download attempt failed, retrying");
                 last_err = Some(e);
-                if attempt + 1 < MAX_RETRIES {
-                    let delay = Duration::from_millis(500 * 2u64.pow(attempt));
+                if attempt + 1 < retries {
+                    let delay = Duration::from_millis(500 * 2u64.pow(attempt.min(5)));
                     tokio::time::sleep(delay).await;
                 }
             }
@@ -333,9 +395,6 @@ async fn download_with_retry(
 const RANGE_UNSUPPORTED: &str = "__range_unsupported__";
 
 /// Probe whether the server honours `Range` with a 1-byte request.
-///
-/// `Accept-Ranges: bytes` is only a hint — plenty of servers advertise it and then
-/// answer `200` anyway, which silently corrupts a multi-part download.
 async fn supports_ranges(client: &Client, url: &str) -> bool {
     match client
         .get(url)
@@ -351,29 +410,38 @@ async fn supports_ranges(client: &Client, url: &str) -> bool {
     }
 }
 
+fn apply_request_opts(mut req: reqwest::RequestBuilder, opts: &DownloadNetworkOptions) -> reqwest::RequestBuilder {
+    if let Some(cookie) = opts.cookies_header.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        req = req.header("Cookie", cookie);
+    }
+    for (k, v) in &opts.extra_headers {
+        req = req.header(k, v);
+    }
+    req
+}
+
 /// Stream download to disk with resume support via Range headers.
 async fn download_streaming(
     client: &Client,
     url: &str,
     output_path: &Path,
     id: &str,
+    opts: &DownloadNetworkOptions,
     downloaded: &Arc<Mutex<u64>>,
     total: &Arc<Mutex<Option<u64>>>,
     status: &Arc<Mutex<DownloadStatus>>,
     cancel: &tokio_util::sync::CancellationToken,
     progress: &ProgressCallback,
 ) -> Result<()> {
-    // Check how much we already have on disk (for resume).
     let mut existing_bytes = if output_path.exists() {
         async_fs::metadata(output_path).await?.len()
     } else {
         0
     };
 
-    // Request, retrying once without Range if the server ignores it.
     let mut use_range = existing_bytes > 0;
     let response = loop {
-        let mut req = client.get(url);
+        let mut req = apply_request_opts(client.get(url), opts);
         if use_range {
             req = req.header("Range", format!("bytes={}-", existing_bytes));
         }
@@ -385,8 +453,6 @@ async fn download_streaming(
             .map_err(|e| SnapSaveError::Download(e.to_string()))?;
 
         if use_range && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
-            // The server sent the whole body instead of the requested range. Appending it
-            // to the partial file would duplicate the prefix, so start over from zero.
             use_range = false;
             existing_bytes = 0;
             *downloaded.lock().await = 0;
@@ -396,7 +462,6 @@ async fn download_streaming(
         break resp;
     };
 
-    // Determine total size.
     let content_length = response.content_length();
     let total_size = if existing_bytes > 0 {
         content_length.map(|cl| cl + existing_bytes)
@@ -406,9 +471,8 @@ async fn download_streaming(
     *total.lock().await = total_size;
     *downloaded.lock().await = existing_bytes;
 
-    // Check whether we should use parallel chunks (only on fresh downloads
-    // when the server reports a large Content-Length and accepts ranges).
-    if existing_bytes == 0 {
+    // Only split into parallel chunks when not throttled and server supports ranges cleanly.
+    if existing_bytes == 0 && opts.speed_limit_kbps.is_none() {
         if let Some(ts) = total_size {
             let accept_ranges = response
                 .headers()
@@ -418,22 +482,19 @@ async fn download_streaming(
                 .contains("bytes");
 
             if ts >= CHUNK_SPLIT_THRESHOLD && accept_ranges && supports_ranges(client, url).await {
-                // Drop the initial response and switch to parallel chunk mode.
                 drop(response);
                 return download_parallel_chunks(
-                    client, url, output_path, id, ts, downloaded, total, status, cancel, progress,
+                    client, url, output_path, id, opts, ts, downloaded, total, status, cancel, progress,
                 )
                 .await;
             }
         }
     }
 
-    // Ensure parent directory exists.
     if let Some(parent) = output_path.parent() {
         async_fs::create_dir_all(parent).await?;
     }
 
-    // Open for truncation on a fresh/restarted transfer, append when resuming.
     let mut file = if existing_bytes == 0 {
         tokio::fs::OpenOptions::new()
             .create(true)
@@ -450,6 +511,9 @@ async fn download_streaming(
 
     let mut bytes_since_last = 0u64;
     let mut last_progress = Instant::now();
+    let throttle_bps = opts.speed_limit_kbps.filter(|k| *k > 0).map(|k| k * 1024);
+    let transfer_start = Instant::now();
+    let mut bytes_this_run = 0u64;
 
     use futures_util::StreamExt;
     let mut stream = response.bytes_stream();
@@ -462,13 +526,22 @@ async fn download_streaming(
         file.write_all(&chunk).await?;
 
         let n = chunk.len() as u64;
+        bytes_this_run += n;
         {
             let mut d = downloaded.lock().await;
             *d += n;
         }
         bytes_since_last += n;
 
-        // Rate-limit progress callbacks to roughly every 200 ms.
+        if let Some(limit) = throttle_bps {
+            let expected_secs = bytes_this_run as f64 / limit as f64;
+            let actual_secs = transfer_start.elapsed().as_secs_f64();
+            if expected_secs > actual_secs + 0.02 {
+                let sleep_ms = ((expected_secs - actual_secs) * 1000.0).min(1500.0) as u64;
+                tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
+            }
+        }
+
         if last_progress.elapsed() >= Duration::from_millis(200) {
             let chunk_elapsed = last_progress.elapsed().as_secs_f64().max(0.001);
             let speed = (bytes_since_last as f64 / chunk_elapsed) as u64;
@@ -493,9 +566,6 @@ async fn download_streaming(
         return Ok(());
     }
 
-    // A stream that ends early (dropped connection) must not be reported as success: the
-    // retry loop can then resume it with a Range request instead of leaving a truncated
-    // file behind with a green tick in the UI.
     if let Some(expected) = *total.lock().await {
         let actual = *downloaded.lock().await;
         if actual < expected {
@@ -509,12 +579,13 @@ async fn download_streaming(
     Ok(())
 }
 
-/// Download a file in parallel chunks and merge.
+/// Download a file in parallel chunks and merge with bounded streaming RAM usage.
 async fn download_parallel_chunks(
     client: &Client,
     url: &str,
     output_path: &Path,
     id: &str,
+    opts: &DownloadNetworkOptions,
     total_size: u64,
     downloaded: &Arc<Mutex<u64>>,
     total: &Arc<Mutex<Option<u64>>>,
@@ -526,7 +597,6 @@ async fn download_parallel_chunks(
         async_fs::create_dir_all(parent).await?;
     }
 
-    // Calculate chunk ranges.
     let mut ranges: Vec<(u64, u64)> = Vec::new();
     let mut offset = 0u64;
     while offset < total_size {
@@ -538,7 +608,8 @@ async fn download_parallel_chunks(
     let chunk_dir = output_path.with_extension("parts");
     async_fs::create_dir_all(&chunk_dir).await?;
 
-    // Download each chunk concurrently (bounded by the engine-wide semaphore).
+    // Cap active parallel range requests to 4 so low-RAM mobile devices stay cool & lean.
+    let part_sem = Arc::new(Semaphore::new(4));
     let mut handles: Vec<JoinHandle<Result<PathBuf>>> = Vec::new();
 
     for (i, (start, end)) in ranges.iter().enumerate() {
@@ -553,34 +624,40 @@ async fn download_parallel_chunks(
         let prog = Arc::clone(progress);
         let cancel = cancel.clone();
         let dl_id = id.to_string();
+        let opts_c = opts.clone();
+        let psem = Arc::clone(&part_sem);
 
         let h = tokio::spawn(async move {
+            let _permit = psem.acquire().await.map_err(|e| SnapSaveError::Download(e.to_string()))?;
             if cancel.is_cancelled() {
                 return Err(SnapSaveError::Download("cancelled".into()));
             }
 
-            let resp = client
-                .get(&url)
+            let resp = apply_request_opts(client.get(&url), &opts_c)
                 .header("Range", format!("bytes={range_start}-{range_end}"))
                 .send()
                 .await?
                 .error_for_status()
                 .map_err(|e| SnapSaveError::Download(e.to_string()))?;
 
-            // If the server ignored the range it returned the whole file; writing that as
-            // one "part" would make the merged output many times too large.
             if resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
                 return Err(SnapSaveError::Download(RANGE_UNSUPPORTED.into()));
             }
 
-            let bytes = resp.bytes().await.map_err(|e| SnapSaveError::Network(e.to_string()))?;
-
-            async_fs::write(&part_path, &bytes).await?;
-
-            {
+            // Stream part directly to disk instead of buffering 2 MiB in memory.
+            use futures_util::StreamExt;
+            let mut part_file = async_fs::File::create(&part_path).await?;
+            let mut stream = resp.bytes_stream();
+            while let Some(chunk_res) = stream.next().await {
+                if cancel.is_cancelled() {
+                    return Err(SnapSaveError::Download("cancelled".into()));
+                }
+                let chunk = chunk_res.map_err(|e| SnapSaveError::Network(e.to_string()))?;
+                part_file.write_all(&chunk).await?;
                 let mut d = dl.lock().await;
-                *d += bytes.len() as u64;
+                *d += chunk.len() as u64;
             }
+            part_file.flush().await?;
 
             let current = *dl.lock().await;
             prog(DownloadProgress {
@@ -597,7 +674,6 @@ async fn download_parallel_chunks(
         handles.push(h);
     }
 
-    // Collect results.
     let mut part_paths = Vec::new();
     for h in handles {
         let outcome = h
@@ -612,15 +688,22 @@ async fn download_parallel_chunks(
         }
     }
 
-    // Merge chunks into final file.
+    // Stream-copy each part into the final file with a 64 KiB buffer.
+    use tokio::io::AsyncReadExt;
     let mut output_file = async_fs::File::create(output_path).await?;
+    let mut copy_buf = vec![0u8; 64 * 1024];
     for part_path in &part_paths {
-        let data = async_fs::read(part_path).await?;
-        output_file.write_all(&data).await?;
+        let mut pf = async_fs::File::open(part_path).await?;
+        loop {
+            let n = pf.read(&mut copy_buf).await?;
+            if n == 0 {
+                break;
+            }
+            output_file.write_all(&copy_buf[..n]).await?;
+        }
     }
     output_file.flush().await?;
 
-    // Clean up chunk directory.
     let _ = async_fs::remove_dir_all(&chunk_dir).await;
 
     info!(id = %id, size = total_size, "parallel chunk download complete");
@@ -694,7 +777,7 @@ async fn download_hls(
 
         // Retry each segment individually.
         let mut seg_data = None;
-        for attempt in 0..MAX_RETRIES {
+        for attempt in 0..DEFAULT_MAX_RETRIES {
             match client.get(seg_url).send().await {
                 Ok(resp) => match resp.bytes().await {
                     Ok(bytes) => {

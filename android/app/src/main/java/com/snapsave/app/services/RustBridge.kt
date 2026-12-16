@@ -4,41 +4,49 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
+import com.snapsave.app.data.SettingsStore
 import com.snapsave.core.FfiDownloadProgress
 import com.snapsave.core.FfiDownloadProgressListener
 import com.snapsave.core.FfiMediaType
 import com.snapsave.core.SnapSaveEngine
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.KeyStore
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Kotlin singleton that initializes and wraps the Rust core engine via UniFFI.
- */
 object RustBridge {
     private const val TAG = "RustBridge"
+    private const val BIO_WRAP_ALIAS = "SilkVaultBioWrapper"
+    private const val BIO_KEY_FILE = "vault_bio_master.bin"
 
-    // Keystore alias for the key that WRAPS the vault master key. Keystore keys are not
-    // extractable (`secretKey.encoded` is null), so the master key itself lives wrapped
-    // on disk and is unwrapped in memory on every start.
-    private const val WRAP_ALIAS = "SnapSaveVaultKeyWrapper"
-    private const val WRAPPED_KEY_FILE = "vault_master.bin"
-    private const val FALLBACK_KEY_FILE = "vault_master.fallback"
-
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val initMutex = Mutex()
+    @Volatile
     private var engine: SnapSaveEngine? = null
 
-    // Progress updates flow
+    private val _isInitialized = MutableStateFlow(false)
+    val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
+
     private val _progressFlow = MutableStateFlow<Map<String, DownloadProgressData>>(emptyMap())
     val progressFlow: StateFlow<Map<String, DownloadProgressData>> = _progressFlow.asStateFlow()
+
+    private val _downloadsFlow = MutableStateFlow<List<DownloadRow>>(emptyList())
+    val downloadsFlow: StateFlow<List<DownloadRow>> = _downloadsFlow.asStateFlow()
+
+    private val _vaultStatusFlow = MutableStateFlow(VaultStatusInfo(false, false, 0, 0L))
+    val vaultStatusFlow: StateFlow<VaultStatusInfo> = _vaultStatusFlow.asStateFlow()
 
     data class DownloadProgressData(
         val downloadId: String,
@@ -50,340 +58,540 @@ object RustBridge {
 
     data class MediaFormatInfo(
         val formatId: String,
+        val streamUrl: String,
         val quality: String,
         val isAudio: Boolean,
         val fileExt: String,
         val sizeBytes: Long?,
-        val height: Int?
+        val height: Int?,
+        val bitrateKbps: Int?,
+        val needsMux: Boolean,
+        val audioUrl: String?
     )
 
     data class MediaInfoData(
+        val originalUrl: String,
         val title: String,
         val thumbnail: String?,
         val author: String?,
         val durationSec: Long?,
         val platform: String,
         val formats: List<MediaFormatInfo>
-    ) {
-        val videoFormats: List<String>
-            get() = formats.filter { !it.isAudio }.map { it.quality }.distinct()
-        val audioQuality: String
-            get() = formats.filter { it.isAudio }.firstOrNull()?.quality ?: "128kbps"
-    }
+    )
+
+    data class PlaylistEntryData(
+        val index: Int,
+        val id: String,
+        val title: String,
+        val url: String,
+        val durationSec: Long?,
+        val thumbnail: String?,
+        val uploader: String?
+    )
+
+    data class PlaylistInfoData(
+        val title: String,
+        val uploader: String?,
+        val url: String,
+        val entryCount: Int,
+        val entries: List<PlaylistEntryData>
+    )
 
     data class DownloadRow(
         val id: String,
+        val url: String,
         val title: String,
+        val platform: String,
         val mediaType: String,
         val quality: String,
         val filePath: String?,
         val fileSize: Long?,
         val downloadedBytes: Long,
-        val totalBytes: Long?,
-        val speedBps: Long,
         val status: String,
-        val createdAt: String
+        val thumbnail: String?,
+        val createdAt: String,
+        val completedAt: String?,
+        val isVault: Boolean
     )
 
-    /** True once the native engine is loaded and initialized. */
+    data class VaultStatusInfo(
+        val initialized: Boolean,
+        val unlocked: Boolean,
+        val failedAttempts: Int,
+        val lockoutRemainingSecs: Long
+    )
+
+    data class VaultEntryData(
+        val id: String,
+        val originalName: String,
+        val encryptedPath: String,
+        val mediaType: String,
+        val fileSize: Long,
+        val addedAt: String
+    )
+
+    data class VaultUnlockData(
+        val entries: List<VaultEntryData>,
+        val recoveryKey: String?,
+        val unlockedKey: ByteArray
+    )
+
+    data class VaultAddResultData(
+        val entry: VaultEntryData,
+        val shredded: Boolean,
+        val shredNote: String?
+    )
+
     val isReady: Boolean
         get() = engine != null
 
-    /** Platform name for a link, from the Rust detector ("TikTok", "YouTube", …). */
-    fun detectPlatform(url: String): String {
-        val eng = engine ?: return "Unknown"
-        return try {
-            eng.detectPlatform(url).name
-        } catch (e: Throwable) {
-            "Unknown"
-        }
-    }
-
-    fun initialize(context: Context) {
+    suspend fun initialize(context: Context) {
         if (engine != null) return
-
-        try {
-            System.loadLibrary("snapsave_ffi")
-            Log.i(TAG, "Native library libsnapsave_ffi.so loaded successfully.")
-        } catch (e: UnsatisfiedLinkError) {
-            Log.w(TAG, "Native library load notice: ${e.message}")
-        }
-
-        val dbFile = File(context.filesDir, "snapsave.db")
-        val vaultDir = File(context.filesDir, "vault").apply { mkdirs() }
-        val vaultKey = getOrCreateVaultKey(context)
-
-        try {
-            val eng = SnapSaveEngine(
-                dbPath = dbFile.absolutePath,
-                vaultDir = vaultDir.absolutePath,
-                vaultKey = vaultKey
-            )
-            eng.setProgressListener(object : FfiDownloadProgressListener {
-                override fun onProgress(progress: FfiDownloadProgress) {
-                    val current = _progressFlow.value.toMutableMap()
-                    current[progress.downloadId] = DownloadProgressData(
-                        downloadId = progress.downloadId,
-                        downloadedBytes = progress.downloadedBytes.toLong(),
-                        totalBytes = progress.totalBytes?.toLong(),
-                        speedBps = progress.speedBps.toLong(),
-                        status = progress.status.name
-                    )
-                    _progressFlow.value = current
+        initMutex.withLock {
+            if (engine != null) return
+            withContext(Dispatchers.IO) {
+                try {
+                    System.loadLibrary("snapsave_ffi")
+                } catch (e: UnsatisfiedLinkError) {
+                    Log.w(TAG, "Native library notice: ${e.message}")
                 }
-            })
-            engine = eng
-            Log.i(TAG, "SnapSave Rust Engine initialized at ${dbFile.absolutePath}")
-        } catch (e: Throwable) {
-            Log.e(TAG, "SnapSaveEngine initialization failed: ${e.message}")
+                val dbFile = File(context.filesDir, "snapsave.db")
+                val vaultDir = File(context.filesDir, "vault").apply { mkdirs() }
+                try {
+                    val eng = SnapSaveEngine(
+                        dbPath = dbFile.absolutePath,
+                        vaultDir = vaultDir.absolutePath,
+                        vaultKey = ByteArray(32)
+                    )
+                    eng.setMaxConcurrent(SettingsStore.state.value.maxConcurrent.toUInt())
+                    eng.setProgressListener(object : FfiDownloadProgressListener {
+                        override fun onProgress(progress: FfiDownloadProgress) {
+                            val id = progress.downloadId
+                            val statusName = progress.status.name
+                            val current = _progressFlow.value.toMutableMap()
+                            current[id] = DownloadProgressData(
+                                downloadId = id,
+                                downloadedBytes = progress.downloadedBytes.toLong(),
+                                totalBytes = progress.totalBytes?.toLong(),
+                                speedBps = progress.speedBps.toLong(),
+                                status = statusName
+                            )
+                            _progressFlow.value = current
+                            if (statusName == "COMPLETED" || statusName == "FAILED" ||
+                                statusName == "CANCELLED" || statusName == "PAUSED"
+                            ) {
+                                ioScope.launch { refreshDownloadsInternal() }
+                            }
+                        }
+                    })
+                    engine = eng
+                    _isInitialized.value = true
+                    refreshDownloadsInternal()
+                    refreshVaultStatusInternal()
+                } catch (t: Throwable) {
+                    Log.e(TAG, "SnapSaveEngine init failed: ${t.message}", t)
+                }
+            }
         }
     }
 
-    /**
-     * A random 32-byte master key, wrapped by a hardware Keystore AES-GCM key.
-     *
-     * The previous implementation called `secretKey.encoded`, which is always null for
-     * Keystore keys, and so silently fell back to SHA-256 of a constant string — a vault
-     * key that was effectively public. This version generates a random key and persists
-     * only its wrapped form.
-     */
-    private fun getOrCreateVaultKey(context: Context): ByteArray {
-        return try {
-            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    private suspend fun ensureEngine(context: Context): SnapSaveEngine {
+        if (engine == null) initialize(context)
+        return engine ?: throw IllegalStateException("Engine failed to initialize")
+    }
 
-            if (!keyStore.containsAlias(WRAP_ALIAS)) {
-                val keyGenerator = KeyGenerator.getInstance(
-                    KeyProperties.KEY_ALGORITHM_AES,
-                    "AndroidKeyStore"
-                )
-                val keyGenParameterSpec = KeyGenParameterSpec.Builder(
-                    WRAP_ALIAS,
+    fun detectPlatform(url: String): String {
+        val eng = engine ?: return quickDetectPlatform(url)
+        return runCatching { eng.detectPlatform(url).name }.getOrElse { quickDetectPlatform(url) }
+    }
+
+    private fun quickDetectPlatform(url: String): String {
+        val u = url.lowercase()
+        return when {
+            u.contains("youtube.com") || u.contains("youtu.be") -> "YOUTUBE"
+            u.contains("tiktok.com") -> "TIKTOK"
+            u.contains("instagram.com") -> "INSTAGRAM"
+            u.contains("facebook.com") || u.contains("fb.watch") -> "FACEBOOK"
+            u.contains("twitter.com") || u.contains("x.com") -> "TWITTER"
+            u.contains("reddit.com") || u.contains("redd.it") -> "REDDIT"
+            u.contains("pinterest.") || u.contains("pin.it") -> "PINTEREST"
+            else -> "UNKNOWN"
+        }
+    }
+
+    suspend fun updateConcurrency(context: Context, maxConcurrent: Int) = withContext(Dispatchers.IO) {
+        runCatching { ensureEngine(context).setMaxConcurrent(maxConcurrent.toUInt()) }
+    }
+
+    suspend fun fetchMediaInfo(context: Context, url: String): Result<MediaInfoData> = withContext(Dispatchers.IO) {
+        runCatching {
+            val eng = ensureEngine(context)
+            val info = eng.fetchInfo(url)
+            if (info.formats.isEmpty()) {
+                throw IllegalStateException("No downloadable streams found for this link.")
+            }
+            MediaInfoData(
+                originalUrl = info.originalUrl,
+                title = info.title,
+                thumbnail = info.thumbnail,
+                author = info.author,
+                durationSec = info.duration?.toLong(),
+                platform = info.platform.name,
+                formats = info.formats.map { f ->
+                    MediaFormatInfo(
+                        formatId = f.formatId,
+                        streamUrl = f.url,
+                        quality = f.quality,
+                        isAudio = f.mediaType == FfiMediaType.AUDIO,
+                        fileExt = f.fileExt,
+                        sizeBytes = f.fileSize?.toLong(),
+                        height = f.height?.toInt(),
+                        bitrateKbps = f.bitrate?.toInt(),
+                        needsMux = f.needsMux,
+                        audioUrl = f.audioUrl
+                    )
+                }
+            )
+        }
+    }
+
+    suspend fun fetchPlaylist(context: Context, url: String): Result<PlaylistInfoData> = withContext(Dispatchers.IO) {
+        runCatching {
+            val eng = ensureEngine(context)
+            val pl = eng.fetchPlaylist(url)
+            PlaylistInfoData(
+                title = pl.title,
+                uploader = pl.uploader,
+                url = pl.url,
+                entryCount = pl.entryCount.toInt(),
+                entries = pl.entries.map { e ->
+                    PlaylistEntryData(
+                        index = e.index.toInt(),
+                        id = e.id,
+                        title = e.title,
+                        url = e.url,
+                        durationSec = e.duration?.toLong(),
+                        thumbnail = e.thumbnail,
+                        uploader = e.uploader
+                    )
+                }
+            )
+        }
+    }
+
+    suspend fun checkDuplicateUrl(context: Context, url: String): DownloadRow? = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureEngine(context).checkDuplicateUrl(url)?.toRow()
+        }.getOrNull()
+    }
+
+    suspend fun startDownloadEx(
+        context: Context,
+        streamUrl: String,
+        originalUrl: String,
+        outputPath: String,
+        title: String,
+        quality: String,
+        isAudio: Boolean,
+        thumbnail: String?
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val eng = ensureEngine(context)
+            val s = SettingsStore.state.value
+            val id = eng.startDownloadEx(
+                streamUrl = streamUrl,
+                originalUrl = originalUrl,
+                outputPath = outputPath,
+                title = title,
+                quality = quality,
+                isAudio = isAudio,
+                thumbnail = thumbnail,
+                proxyUrl = s.proxyUrl.takeIf { it.isNotBlank() },
+                cookiesHeader = s.cookiesHeader.takeIf { it.isNotBlank() },
+                speedLimitKbps = s.speedLimitKbps.takeIf { it > 0 }?.toULong(),
+                maxRetries = s.retries.toUInt()
+            )
+            refreshDownloadsInternal()
+            id
+        }
+    }
+
+    suspend fun updateDownloadMetadata(
+        context: Context,
+        id: String,
+        filePath: String?,
+        fileSize: Long?,
+        thumbnail: String?,
+        isVault: Boolean
+    ) = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureEngine(context).updateDownloadMetadata(
+                id = id,
+                filePath = filePath,
+                fileSize = fileSize?.takeIf { it > 0 }?.toULong(),
+                thumbnail = thumbnail,
+                isVault = isVault
+            )
+            refreshDownloadsInternal()
+        }
+    }
+
+    suspend fun pauseDownload(id: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            engine?.pauseDownload(id)
+            refreshDownloadsInternal()
+        }
+    }
+
+    suspend fun resumeDownload(id: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            engine?.resumeDownload(id)
+            refreshDownloadsInternal()
+        }
+    }
+
+    suspend fun cancelDownload(id: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            engine?.cancelDownload(id)
+            refreshDownloadsInternal()
+        }
+    }
+
+    suspend fun deleteDownload(id: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            engine?.deleteDownload(id)
+            val m = _progressFlow.value.toMutableMap()
+            m.remove(id)
+            _progressFlow.value = m
+            refreshDownloadsInternal()
+        }
+    }
+
+    suspend fun clearDownloads(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            engine?.clearDownloads()
+            _progressFlow.value = emptyMap()
+            refreshDownloadsInternal()
+        }
+    }
+
+    suspend fun refreshDownloads() = withContext(Dispatchers.IO) {
+        refreshDownloadsInternal()
+    }
+
+    private fun refreshDownloadsInternal() {
+        val eng = engine ?: return
+        runCatching {
+            val rows = eng.listDownloads(null).map { it.toRow() }
+            _downloadsFlow.value = rows
+        }
+    }
+
+    suspend fun exportHistoryCsv(context: Context): Result<String> = withContext(Dispatchers.IO) {
+        runCatching { ensureEngine(context).exportHistoryCsv() }
+    }
+
+    suspend fun exportHistoryJson(context: Context): Result<String> = withContext(Dispatchers.IO) {
+        runCatching { ensureEngine(context).exportHistoryJson() }
+    }
+
+    // -----------------------------------------------------------------------
+    // Vault PIN / Biometric / Shred / Backup
+    // -----------------------------------------------------------------------
+
+    suspend fun refreshVaultStatus(context: Context): VaultStatusInfo = withContext(Dispatchers.IO) {
+        runCatching { ensureEngine(context) }
+        refreshVaultStatusInternal()
+    }
+
+    private fun refreshVaultStatusInternal(): VaultStatusInfo {
+        val eng = engine ?: return _vaultStatusFlow.value
+        val st = eng.vaultStatus()
+        val info = VaultStatusInfo(
+            initialized = st.initialized,
+            unlocked = st.unlocked,
+            failedAttempts = st.failedAttempts.toInt(),
+            lockoutRemainingSecs = st.lockoutRemainingSecs
+        )
+        _vaultStatusFlow.value = info
+        return info
+    }
+
+    suspend fun vaultUnlockPin(context: Context, pin: String): Result<VaultUnlockData> = withContext(Dispatchers.IO) {
+        runCatching {
+            val eng = ensureEngine(context)
+            val res = eng.vaultUnlockPin(pin)
+            if (SettingsStore.state.value.biometricEnabled) {
+                storeBiometricWrappedKey(context, res.unlockedKey)
+            }
+            refreshVaultStatusInternal()
+            VaultUnlockData(
+                entries = res.entries.map { it.toData() },
+                recoveryKey = res.recoveryKey,
+                unlockedKey = res.unlockedKey
+            )
+        }.also {
+            refreshVaultStatusInternal()
+        }
+    }
+
+    suspend fun vaultUnlockBiometric(context: Context): Result<List<VaultEntryData>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val eng = ensureEngine(context)
+            val key = unwrapBiometricKey(context)
+                ?: throw IllegalStateException("Biometric key not enrolled. Unlock with your 6-digit PIN first.")
+            val entries = eng.vaultUnlockKey(key).map { it.toData() }
+            refreshVaultStatusInternal()
+            entries
+        }
+    }
+
+    fun hasBiometricKey(context: Context): Boolean = File(context.filesDir, BIO_KEY_FILE).exists()
+
+    fun clearBiometricKey(context: Context) {
+        File(context.filesDir, BIO_KEY_FILE).delete()
+    }
+
+    fun storeBiometricWrappedKey(context: Context, masterKey: ByteArray) {
+        runCatching {
+            val wrapKey = getOrCreateBioWrapperKey()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, wrapKey)
+            val blob = cipher.iv + cipher.doFinal(masterKey)
+            File(context.filesDir, BIO_KEY_FILE).writeBytes(blob)
+        }
+    }
+
+    private fun unwrapBiometricKey(context: Context): ByteArray? {
+        val file = File(context.filesDir, BIO_KEY_FILE)
+        if (!file.exists()) return null
+        return runCatching {
+            val blob = file.readBytes()
+            if (blob.size <= 12) return null
+            val wrapKey = getOrCreateBioWrapperKey()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, wrapKey, GCMParameterSpec(128, blob, 0, 12))
+            val key = cipher.doFinal(blob, 12, blob.size - 12)
+            key.takeIf { it.size == 32 }
+        }.getOrNull()
+    }
+
+    private fun getOrCreateBioWrapperKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (!ks.containsAlias(BIO_WRAP_ALIAS)) {
+            val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            kg.init(
+                KeyGenParameterSpec.Builder(
+                    BIO_WRAP_ALIAS,
                     KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
                 )
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)
                     .build()
-                keyGenerator.init(keyGenParameterSpec)
-                keyGenerator.generateKey()
-            }
-
-            val wrapKey = keyStore.getKey(WRAP_ALIAS, null) as SecretKey
-            val file = File(context.filesDir, WRAPPED_KEY_FILE)
-
-            if (file.exists()) {
-                val blob = file.readBytes()
-                if (blob.size > 12) {
-                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                    cipher.init(Cipher.DECRYPT_MODE, wrapKey, GCMParameterSpec(128, blob, 0, 12))
-                    val plain = cipher.doFinal(blob, 12, blob.size - 12)
-                    if (plain.size == 32) return plain
-                }
-                // Corrupt wrapper: start over rather than crash.
-                file.delete()
-            }
-
-            val newKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, wrapKey)
-            val iv = cipher.iv
-            val ciphertext = cipher.doFinal(newKey)
-            file.writeBytes(iv + ciphertext)
-            newKey
-        } catch (e: Exception) {
-            Log.w(TAG, "Keystore vault key unavailable (${e.message}); using per-install random key")
-            // Last resort, still never a constant: an app-private random key. filesDir is
-            // not readable by other apps on modern Android.
-            val fallback = File(context.filesDir, FALLBACK_KEY_FILE)
-            if (fallback.exists() && fallback.length() == 32L) {
-                fallback.readBytes()
-            } else {
-                val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
-                fallback.writeBytes(key)
-                key
-            }
-        }
-    }
-
-    /**
-     * Fetch real metadata for a link. Returns a failure instead of fabricated data when
-     * the engine cannot handle the URL, so the caller can show an honest error.
-     */
-    suspend fun fetchMediaInfo(url: String): Result<MediaInfoData> = withContext(Dispatchers.IO) {
-        val eng = engine
-            ?: return@withContext Result.failure(IllegalStateException("Engine not initialized"))
-
-        try {
-            val info = eng.fetchInfo(url)
-            if (info.formats.isEmpty()) {
-                return@withContext Result.failure(
-                    IllegalStateException("No downloadable streams found for this link")
-                )
-            }
-
-            val formats = info.formats.map { f ->
-                MediaFormatInfo(
-                    formatId = f.formatId,
-                    quality = f.quality,
-                    isAudio = f.mediaType == FfiMediaType.AUDIO,
-                    fileExt = f.fileExt,
-                    sizeBytes = f.fileSize?.toLong(),
-                    height = f.height?.toInt()
-                )
-            }
-
-            Result.success(
-                MediaInfoData(
-                    title = info.title,
-                    thumbnail = info.thumbnail,
-                    author = info.author,
-                    durationSec = info.duration?.toLong(),
-                    platform = info.platform.name,
-                    formats = formats
-                )
             )
-        } catch (e: Throwable) {
-            Log.w(TAG, "fetchInfo failed: ${e.message}")
-            Result.failure(e)
+            kg.generateKey()
+        }
+        return ks.getKey(BIO_WRAP_ALIAS, null) as SecretKey
+    }
+
+    fun vaultLock() {
+        engine?.vaultLock()
+        refreshVaultStatusInternal()
+    }
+
+    suspend fun vaultChangePin(context: Context, oldPin: String, newPin: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureEngine(context).vaultChangePin(oldPin, newPin)
         }
     }
 
-    /** Start a download that is also recorded in history. */
-    fun startDownloadTracked(
-        url: String,
-        outputPath: String,
-        title: String,
-        quality: String,
-        isAudio: Boolean
-    ): Result<String> {
-        val eng = engine ?: return Result.failure(IllegalStateException("Engine not initialized"))
-        return try {
-            Result.success(
-                eng.startDownloadTracked(url, outputPath, title, quality, isAudio)
-            )
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
-    }
-
-    fun startDownload(url: String, outputPath: String): Result<String> {
-        val eng = engine ?: return Result.failure(IllegalStateException("Engine not initialized"))
-        return try {
-            Result.success(eng.startDownload(url, outputPath))
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
-    }
-
-    fun pauseDownload(id: String) {
-        try {
-            engine?.pauseDownload(id)
-        } catch (e: Throwable) {
-            Log.w(TAG, "pauseDownload: ${e.message}")
-        }
-    }
-
-    fun resumeDownload(id: String) {
-        try {
-            engine?.resumeDownload(id)
-        } catch (e: Throwable) {
-            Log.w(TAG, "resumeDownload: ${e.message}")
-        }
-    }
-
-    fun cancelDownload(id: String) {
-        try {
-            engine?.cancelDownload(id)
-        } catch (e: Throwable) {
-            Log.w(TAG, "cancelDownload: ${e.message}")
-        }
-    }
-
-    /**
-     * History rows merged with live progress. Returns an empty list when the engine is
-     * unavailable rather than fabricating entries.
-     */
-    fun downloadsSnapshot(): List<DownloadRow> {
-        val eng = engine ?: return emptyList()
-        return try {
-            eng.listDownloads(null).map { r ->
-                val live = _progressFlow.value[r.id]
-                DownloadRow(
-                    id = r.id,
-                    title = r.title,
-                    mediaType = r.mediaType.name,
-                    quality = r.quality,
-                    filePath = r.filePath,
-                    fileSize = r.fileSize?.toLong(),
-                    downloadedBytes = live?.downloadedBytes ?: r.downloadedBytes.toLong(),
-                    totalBytes = live?.totalBytes ?: r.fileSize?.toLong(),
-                    speedBps = live?.speedBps ?: 0L,
-                    status = live?.status ?: r.status.name,
-                    createdAt = r.createdAt
-                )
+    suspend fun vaultRecover(context: Context, recoveryKey: String, newPin: String): Result<VaultUnlockData> = withContext(Dispatchers.IO) {
+        runCatching {
+            val eng = ensureEngine(context)
+            val res = eng.vaultRecover(recoveryKey, newPin)
+            if (SettingsStore.state.value.biometricEnabled) {
+                storeBiometricWrappedKey(context, res.unlockedKey)
             }
-        } catch (e: Throwable) {
-            Log.w(TAG, "listDownloads: ${e.message}")
-            emptyList()
+            refreshVaultStatusInternal()
+            VaultUnlockData(
+                entries = res.entries.map { it.toData() },
+                recoveryKey = null,
+                unlockedKey = res.unlockedKey
+            )
         }
     }
 
-    fun deleteDownload(id: String) {
-        try {
-            engine?.deleteDownload(id)
-        } catch (e: Throwable) {
-            Log.w(TAG, "deleteDownload: ${e.message}")
+    suspend fun vaultList(context: Context): Result<List<VaultEntryData>> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureEngine(context).vaultList().map { it.toData() }
         }
     }
 
-    /** Move a finished download into the encrypted vault. */
-    fun addToVault(sourcePath: String, isAudio: Boolean): Result<String> {
-        val eng = engine ?: return Result.failure(IllegalStateException("Engine not initialized"))
-        return try {
-            val mediaType = if (isAudio) FfiMediaType.AUDIO else FfiMediaType.VIDEO
-            val entry = eng.vaultAdd(sourcePath, mediaType)
-            Result.success(entry.originalName)
-        } catch (e: Throwable) {
-            Result.failure(e)
+    suspend fun vaultAddEx(
+        context: Context,
+        sourcePath: String,
+        mediaType: FfiMediaType,
+        displayName: String? = null,
+        deleteOriginal: Boolean = false
+    ): Result<VaultAddResultData> = withContext(Dispatchers.IO) {
+        runCatching {
+            val out = ensureEngine(context).vaultAddEx(sourcePath, mediaType, displayName, deleteOriginal)
+            VaultAddResultData(
+                entry = out.entry.toData(),
+                shredded = out.shredded,
+                shredNote = out.shredNote
+            )
         }
     }
 
-    fun formatDate(iso: String): String = try {
-        val date = java.time.OffsetDateTime.parse(iso).toLocalDate()
-        val today = java.time.LocalDate.now()
-        when (date) {
-            today -> "Today"
-            today.minusDays(1) -> "Yesterday"
-            else -> date.toString()
-        }
-    } catch (e: Exception) {
-        ""
-    }
-
-    // ── Formatting helpers shared by the UI ─────────────────────────────────
-
-    fun formatBytes(bytes: Long?): String {
-        if (bytes == null || bytes <= 0) return "--"
-        val kb = bytes / 1024.0
-        val mb = kb / 1024.0
-        val gb = mb / 1024.0
-        return when {
-            gb >= 1.0 -> String.format("%.2f GB", gb)
-            mb >= 1.0 -> String.format("%.1f MB", mb)
-            kb >= 1.0 -> String.format("%.1f KB", kb)
-            else -> "$bytes B"
+    suspend fun vaultDecrypt(context: Context, entryId: String, outputPath: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureEngine(context).vaultDecrypt(entryId, outputPath)
         }
     }
 
-    fun formatSpeed(bps: Long): String =
-        if (bps <= 0) "--" else "${formatBytes(bps)}/s"
-
-    fun formatDuration(seconds: Long?): String {
-        if (seconds == null || seconds <= 0) return ""
-        val h = seconds / 3600
-        val m = (seconds % 3600) / 60
-        val s = seconds % 60
-        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
-        else String.format("%d:%02d", m, s)
+    suspend fun vaultDelete(context: Context, entryId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureEngine(context).vaultDelete(entryId)
+        }
     }
+
+    suspend fun vaultExportBackup(context: Context, destPath: String): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureEngine(context).vaultExportBackup(destPath).toInt()
+        }
+    }
+
+    suspend fun vaultImportBackup(context: Context, srcPath: String): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureEngine(context).vaultImportBackup(srcPath).toInt()
+        }
+    }
+
+    private fun com.snapsave.core.FfiDownloadRecord.toRow() = DownloadRow(
+        id = id,
+        url = url,
+        title = title,
+        platform = platform.name,
+        mediaType = mediaType.name,
+        quality = quality,
+        filePath = filePath,
+        fileSize = fileSize?.toLong(),
+        downloadedBytes = downloadedBytes.toLong(),
+        status = status.name,
+        thumbnail = thumbnail,
+        createdAt = createdAt,
+        completedAt = completedAt,
+        isVault = isVault
+    )
+
+    private fun com.snapsave.core.FfiVaultEntry.toData() = VaultEntryData(
+        id = id,
+        originalName = originalName,
+        encryptedPath = encryptedPath,
+        mediaType = mediaType.name,
+        fileSize = fileSize.toLong(),
+        addedAt = addedAt
+    )
 }

@@ -17,3 +17,5 @@ android/app/src/main/jniLibs/
 # runtime
 *.log
 .zwork/
+.stfolder/
+.silksave/

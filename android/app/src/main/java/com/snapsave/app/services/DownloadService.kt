@@ -1,388 +1,371 @@
 package com.snapsave.app.services
 
-import android.app.NotificationChannel
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.os.Environment
 import android.os.IBinder
-import android.provider.MediaStore
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.snapsave.app.MainActivity
-import com.snapsave.app.R
+import com.snapsave.app.SnapSaveApp
+import com.snapsave.app.data.SettingsStore
+import com.snapsave.app.util.MediaStudioEngine
+import com.snapsave.core.FfiMediaType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Foreground service that performs real downloads through the Rust engine and publishes
- * finished files to MediaStore (Movies/SnapSave or Music/SnapSave).
- *
- * Jobs are processed sequentially from a queue, so one progress notification always
- * reflects the transfer that is actually running.
+ * Concurrent Foreground Download Service:
+ * - Processes multiple jobs concurrently based on SettingsStore.maxConcurrent (1..4).
+ * - Uses the extracted streamUrl directly (plus audioUrl + MediaMuxer for HD/4K YouTube).
+ * - Supports Save-to-Vault (encrypt + shred temp file) or MediaStore Movies/SILK & Music/SILK.
+ * - Updates SQLite metadata with the real MediaStore URI or Vault path so Open/Play always work.
  */
 class DownloadService : Service() {
 
     companion object {
-        const val CHANNEL_PROGRESS = "snapsave_download_channel"
-        const val CHANNEL_RESULT = "snapsave_result_channel"
-        const val PROGRESS_NOTIFICATION_ID = 1001
+        private const val TAG = "DownloadService"
+        private const val NOTIFICATION_ID = 1001
 
-        const val ACTION_START_DOWNLOAD = "com.snapsave.app.action.START_DOWNLOAD"
-        const val ACTION_PAUSE_DOWNLOAD = "com.snapsave.app.action.PAUSE_DOWNLOAD"
-        const val ACTION_RESUME_DOWNLOAD = "com.snapsave.app.action.RESUME_DOWNLOAD"
-        const val ACTION_CANCEL_DOWNLOAD = "com.snapsave.app.action.CANCEL_DOWNLOAD"
-
-        const val EXTRA_URL = "extra_url"
+        const val ACTION_ENQUEUE = "com.snapsave.app.action.ENQUEUE"
+        const val EXTRA_ORIGINAL_URL = "extra_original_url"
+        const val EXTRA_STREAM_URL = "extra_stream_url"
+        const val EXTRA_AUDIO_URL = "extra_audio_url"
+        const val EXTRA_NEEDS_MUX = "extra_needs_mux"
         const val EXTRA_TITLE = "extra_title"
-        const val EXTRA_IS_AUDIO = "extra_is_audio"
         const val EXTRA_QUALITY = "extra_quality"
+        const val EXTRA_EXT = "extra_ext"
+        const val EXTRA_IS_AUDIO = "extra_is_audio"
+        const val EXTRA_THUMBNAIL = "extra_thumbnail"
+        const val EXTRA_SAVE_TO_VAULT = "extra_save_to_vault"
 
-        fun startDownload(
+        fun enqueueDownload(
             context: Context,
-            url: String,
+            originalUrl: String,
+            streamUrl: String,
             title: String,
+            quality: String,
+            fileExt: String,
             isAudio: Boolean,
-            quality: String = "Best"
+            thumbnail: String? = null,
+            needsMux: Boolean = false,
+            audioUrl: String? = null,
+            saveToVault: Boolean = false
         ) {
             val intent = Intent(context, DownloadService::class.java).apply {
-                action = ACTION_START_DOWNLOAD
-                putExtra(EXTRA_URL, url)
+                action = ACTION_ENQUEUE
+                putExtra(EXTRA_ORIGINAL_URL, originalUrl)
+                putExtra(EXTRA_STREAM_URL, streamUrl)
+                putExtra(EXTRA_AUDIO_URL, audioUrl)
+                putExtra(EXTRA_NEEDS_MUX, needsMux)
                 putExtra(EXTRA_TITLE, title)
-                putExtra(EXTRA_IS_AUDIO, isAudio)
                 putExtra(EXTRA_QUALITY, quality)
+                putExtra(EXTRA_EXT, fileExt)
+                putExtra(EXTRA_IS_AUDIO, isAudio)
+                putExtra(EXTRA_THUMBNAIL, thumbnail)
+                putExtra(EXTRA_SAVE_TO_VAULT, saveToVault)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
                 context.startService(intent)
             }
         }
-
-        private fun action(context: Context, action: String): PendingIntent =
-            PendingIntent.getService(
-                context,
-                action.hashCode(),
-                Intent(context, DownloadService::class.java).apply { this.action = action },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-        fun pauseAction(context: Context): PendingIntent = action(context, ACTION_PAUSE_DOWNLOAD)
-        fun resumeAction(context: Context): PendingIntent = action(context, ACTION_RESUME_DOWNLOAD)
-        fun cancelAction(context: Context): PendingIntent = action(context, ACTION_CANCEL_DOWNLOAD)
     }
 
     private data class Job(
-        val url: String,
+        val originalUrl: String,
+        val streamUrl: String,
+        val audioUrl: String?,
+        val needsMux: Boolean,
         val title: String,
+        val quality: String,
+        val fileExt: String,
         val isAudio: Boolean,
-        val quality: String
+        val thumbnail: String?,
+        val saveToVault: Boolean
     )
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queue = Channel<Job>(Channel.UNLIMITED)
-    private lateinit var notificationManager: NotificationManager
-
+    private val activeCount = AtomicInteger(0)
+    private val pendingCount = AtomicInteger(0)
     @Volatile
-    private var currentId: String? = null
+    private var currentTitle: String = "Preparing download…"
+
+    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        createNotificationChannels()
-        serviceScope.launch {
-            for (job in queue) {
-                try {
-                    performDownload(job)
-                } catch (e: Exception) {
-                    Log.e("DownloadService", "Download failed: ${e.message}", e)
-                    showFailedNotification(job.title, e.message ?: "Unknown error")
+        startForeground(NOTIFICATION_ID, buildNotification("Silk Save", "Starting transfer queue…", 0))
+        val workers = SettingsStore.state.value.maxConcurrent.coerceIn(1, 4)
+        repeat(workers) {
+            scope.launch {
+                for (job in queue) {
+                    activeCount.incrementAndGet()
+                    currentTitle = job.title
+                    try {
+                        processJob(job)
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Job crashed: ${t.message}", t)
+                    } finally {
+                        pendingCount.decrementAndGet()
+                        val remaining = activeCount.decrementAndGet()
+                        if (remaining == 0 && pendingCount.get() <= 0) {
+                            stopForeground(STOP_FOREGROUND_DETACH)
+                            stopSelf()
+                        } else {
+                            updateNotification("Silk Save", "$remaining active • ${job.title}", 0, indeterminate = true)
+                        }
+                    }
                 }
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_START_DOWNLOAD -> {
-                val url = intent.getStringExtra(EXTRA_URL) ?: return START_NOT_STICKY
-                val title = intent.getStringExtra(EXTRA_TITLE) ?: "Downloading media..."
-                val isAudio = intent.getBooleanExtra(EXTRA_IS_AUDIO, false)
-                val quality = intent.getStringExtra(EXTRA_QUALITY) ?: "Best"
-
-                // Foreground must be entered promptly after startForegroundService.
-                startForeground(PROGRESS_NOTIFICATION_ID, buildProgressNotification(title, 0, null, true))
-
-                queue.trySend(Job(url, title, isAudio, quality))
-            }
-            ACTION_PAUSE_DOWNLOAD -> currentId?.let {
-                RustBridge.pauseDownload(it)
-                showStatusNotification("Paused", currentTitle())
-            }
-            ACTION_RESUME_DOWNLOAD -> currentId?.let {
-                RustBridge.resumeDownload(it)
-            }
-            ACTION_CANCEL_DOWNLOAD -> currentId?.let {
-                RustBridge.cancelDownload(it)
-            }
+        if (intent?.action == ACTION_ENQUEUE) {
+            val origUrl = intent.getStringExtra(EXTRA_ORIGINAL_URL) ?: return START_NOT_STICKY
+            val streamUrl = intent.getStringExtra(EXTRA_STREAM_URL) ?: origUrl
+            val job = Job(
+                originalUrl = origUrl,
+                streamUrl = streamUrl,
+                audioUrl = intent.getStringExtra(EXTRA_AUDIO_URL),
+                needsMux = intent.getBooleanExtra(EXTRA_NEEDS_MUX, false),
+                title = intent.getStringExtra(EXTRA_TITLE) ?: "SILK Media",
+                quality = intent.getStringExtra(EXTRA_QUALITY) ?: "HD",
+                fileExt = intent.getStringExtra(EXTRA_EXT) ?: "mp4",
+                isAudio = intent.getBooleanExtra(EXTRA_IS_AUDIO, false),
+                thumbnail = intent.getStringExtra(EXTRA_THUMBNAIL),
+                saveToVault = intent.getBooleanExtra(EXTRA_SAVE_TO_VAULT, false)
+            )
+            pendingCount.incrementAndGet()
+            queue.trySend(job)
+            updateNotification("Queued: ${job.title}", "${pendingCount.get()} item(s) in queue", 0, indeterminate = true)
         }
         return START_NOT_STICKY
     }
 
-    private fun currentTitle(): String = "Silk Save download"
+    private suspend fun processJob(job: Job) {
+        val safeTitle = job.title
+            .replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1F]"), "_")
+            .trim()
+            .ifBlank { "SILK_Media" }
+            .take(56)
 
-    private suspend fun performDownload(job: Job) {
-        // App-specific external storage: no storage permission needed on any API level.
-        val dir = getExternalFilesDir(
-            if (job.isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
-        ) ?: filesDir
+        val scratchDir = File(cacheDir, "dl_scratch").apply { mkdirs() }
+        val rawVideoFile = File(scratchDir, "v_${System.currentTimeMillis()}_${safeTitle}.${job.fileExt}")
+        val rawAudioFile = if (job.needsMux && !job.audioUrl.isNullOrBlank()) {
+            File(scratchDir, "a_${System.currentTimeMillis()}_${safeTitle}.m4a")
+        } else null
+        val finalTempFile = if (job.needsMux) {
+            File(scratchDir, "mux_${System.currentTimeMillis()}_${safeTitle}.mp4")
+        } else rawVideoFile
 
-        val ext = if (job.isAudio) "m4a" else "mp4"
-        val outFile = File(dir, "SILK_${System.currentTimeMillis()}_${sanitize(job.title)}.$ext")
-
-        notificationManager.notify(
-            PROGRESS_NOTIFICATION_ID,
-            buildProgressNotification(job.title, 0, null, true)
-        )
-
-        val id = RustBridge.startDownloadTracked(
-            url = job.url,
-            outputPath = outFile.absolutePath,
+        val started = RustBridge.startDownloadEx(
+            context = this,
+            streamUrl = job.streamUrl,
+            originalUrl = job.originalUrl,
+            outputPath = rawVideoFile.absolutePath,
             title = job.title,
             quality = job.quality,
-            isAudio = job.isAudio
-        ).getOrElse { e ->
-            showFailedNotification(job.title, e.message ?: "Could not start download")
-            return
+            isAudio = job.isAudio,
+            thumbnail = job.thumbnail
+        )
+        val downloadId = started.getOrNull() ?: return
+
+        var audioDownloadId: String? = null
+        if (rawAudioFile != null && !job.audioUrl.isNullOrBlank()) {
+            audioDownloadId = RustBridge.startDownloadEx(
+                context = this,
+                streamUrl = job.audioUrl,
+                originalUrl = job.originalUrl,
+                outputPath = rawAudioFile.absolutePath,
+                title = "${job.title} (Audio)",
+                quality = "AAC Audio",
+                isAudio = true,
+                thumbnail = null
+            ).getOrNull()
         }
 
-        currentId = id
-
-        // Follow the engine's progress until a terminal state arrives.
-        var terminal: String? = null
-        var lastUpdate = 0L
-        while (true) {
-            val p = RustBridge.progressFlow.value[id]
-            if (p != null) {
-                val now = System.currentTimeMillis()
-                val pct = if (p.totalBytes != null && p.totalBytes > 0) {
-                    ((p.downloadedBytes * 100) / p.totalBytes).toInt().coerceIn(0, 100)
+        // Track primary transfer progress cleanly without blocking workers
+        var videoDone = false
+        while (scope.isActive) {
+            val snap = RustBridge.progressFlow.value[downloadId]
+            if (snap != null) {
+                val total = snap.totalBytes
+                val pct = if (total != null && total > 0L) {
+                    ((snap.downloadedBytes * 100L) / total).toInt().coerceIn(0, 99)
                 } else 0
+                val label = if (total != null && total > 0L) "$pct% • ${formatSpeed(snap.speedBps)}" else "${formatBytes(snap.downloadedBytes)}"
+                updateNotification(job.title, label, pct, indeterminate = (total == null || total <= 0L))
 
-                // Notification refresh is rate-limited; the state check is not.
-                if (now - lastUpdate > 400 || p.status != "Downloading") {
-                    lastUpdate = now
-                    notificationManager.notify(
-                        PROGRESS_NOTIFICATION_ID,
-                        buildProgressNotification(
-                            job.title,
-                            pct,
-                            RustBridge.formatSpeed(p.speedBps),
-                            p.totalBytes == null
-                        )
+                if (snap.status == "COMPLETED") {
+                    videoDone = true
+                    break
+                } else if (snap.status == "FAILED" || snap.status == "CANCELLED") {
+                    if (audioDownloadId != null) RustBridge.cancelDownload(audioDownloadId)
+                    rawVideoFile.delete()
+                    rawAudioFile?.delete()
+                    return
+                }
+            }
+            delay(300)
+        }
+        if (!videoDone) return
+
+        // Wait for adaptive audio if muxing is required
+        if (audioDownloadId != null && rawAudioFile != null) {
+            updateNotification(job.title, "Downloading audio track…", 92, indeterminate = true)
+            while (scope.isActive) {
+                val aSnap = RustBridge.progressFlow.value[audioDownloadId]
+                if (aSnap?.status == "COMPLETED") break
+                if (aSnap?.status == "FAILED" || aSnap?.status == "CANCELLED") {
+                    rawVideoFile.delete()
+                    rawAudioFile.delete()
+                    return
+                }
+                delay(250)
+            }
+            updateNotification(job.title, "Merging HD video + audio…", 97, indeterminate = true)
+            val muxRes = MediaStudioEngine.muxStreamsToMp4(rawVideoFile, rawAudioFile, finalTempFile)
+            rawVideoFile.delete()
+            rawAudioFile.delete()
+            // Clean helper audio history row so library shows 1 clean merged entry
+            RustBridge.deleteDownload(audioDownloadId)
+            if (muxRes.isFailure) {
+                Log.e(TAG, "MediaMuxer merge failed: ${muxRes.exceptionOrNull()?.message}")
+                finalTempFile.delete()
+                return
+            }
+        }
+
+        val finalSize = finalTempFile.length()
+        val displayExt = if (job.needsMux) "mp4" else job.fileExt
+        val displayName = "${safeTitle}_${job.quality.replace(" ", "_")}.$displayExt"
+
+        if (job.saveToVault) {
+            val vst = RustBridge.vaultStatusFlow.value
+            if (vst.unlocked) {
+                val mtype = if (job.isAudio) FfiMediaType.AUDIO else FfiMediaType.VIDEO
+                val vaultRes = RustBridge.vaultAddEx(
+                    context = this,
+                    sourcePath = finalTempFile.absolutePath,
+                    mediaType = mtype,
+                    displayName = displayName,
+                    deleteOriginal = true
+                )
+                if (vaultRes.isSuccess) {
+                    val vEntry = vaultRes.getOrThrow().entry
+                    RustBridge.updateDownloadMetadata(
+                        context = this,
+                        id = downloadId,
+                        filePath = vEntry.encryptedPath,
+                        fileSize = finalSize,
+                        thumbnail = job.thumbnail,
+                        isVault = true
                     )
-                }
-
-                when (p.status) {
-                    "Completed" -> { terminal = "Completed"; break }
-                    "Failed" -> { terminal = "Failed"; break }
-                    "Cancelled" -> { terminal = "Cancelled"; break }
+                    updateNotification("Locked in Vault", displayName, 100, ongoing = false)
+                    RustBridge.refreshDownloads()
+                    return
                 }
             }
-            delay(250)
         }
 
-        currentId = null
-
-        when (terminal) {
-            "Completed" -> {
-                val uri = publishToMediaStore(outFile, job.isAudio)
-                if (uri != null) {
-                    outFile.delete()
-                    showCompletedNotification(job.title, uri, job.isAudio)
-                } else {
-                    showCompletedNotification(job.title, null, job.isAudio)
-                }
-            }
-            "Failed" -> showFailedNotification(job.title, "Transfer failed — check the link and connection")
-            else -> notificationManager.cancel(PROGRESS_NOTIFICATION_ID)
+        // Publish to public MediaStore (Movies/SILK or Music/SILK) & store real URI in SQLite
+        val mime = when (displayExt.lowercase()) {
+            "m4a" -> "audio/mp4"
+            "mp3" -> "audio/mpeg"
+            "webm" -> if (job.isAudio) "audio/webm" else "video/webm"
+            else -> "video/mp4"
         }
+        val publishedUri = MediaStudioEngine.publishToMediaStore(
+            context = this,
+            sourceFile = finalTempFile,
+            displayName = displayName,
+            mimeType = mime,
+            isAudio = job.isAudio
+        )
+        finalTempFile.delete()
 
-        stopForeground(STOP_FOREGROUND_DETACH)
-        stopSelf()
+        RustBridge.updateDownloadMetadata(
+            context = this,
+            id = downloadId,
+            filePath = publishedUri?.toString(),
+            fileSize = finalSize,
+            thumbnail = job.thumbnail,
+            isVault = false
+        )
+        RustBridge.refreshDownloads()
+        updateNotification("Saved: ${job.title}", formatBytes(finalSize), 100, ongoing = false)
     }
 
-    private fun sanitize(raw: String): String {
-        val cleaned = raw.replace(Regex("[^a-zA-Z0-9._-]"), "_").trim('_')
-        return if (cleaned.isBlank()) "media" else cleaned.take(60)
+    private fun updateNotification(title: String, text: String, progress: Int, indeterminate: Boolean = false, ongoing: Boolean = true) {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        nm.notify(NOTIFICATION_ID, buildNotification(title, text, progress, indeterminate, ongoing))
     }
 
-    /**
-     * Copy the finished file into MediaStore so it is visible in the gallery and other
-     * apps. The engine writes to app-specific storage, which scoped storage cannot
-     * expose by path, so a real copy is required.
-     */
-    private fun publishToMediaStore(src: File, isAudio: Boolean): Uri? {
-        return try {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, src.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, if (isAudio) "audio/mp4" else "video/mp4")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(
-                        MediaStore.MediaColumns.RELATIVE_PATH,
-                        (if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES) + "/SnapSave"
-                    )
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-            }
-
-            val collection = if (isAudio) {
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            } else {
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            }
-
-            val uri = contentResolver.insert(collection, values) ?: return null
-
-            contentResolver.openOutputStream(uri)?.use { os ->
-                src.inputStream().use { input -> input.copyTo(os) }
-            } ?: return null
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                contentResolver.update(uri, done, null, null)
-            }
-
-            uri
-        } catch (e: Exception) {
-            Log.e("DownloadService", "MediaStore publish failed: ${e.message}")
-            null
-        }
-    }
-
-    private fun createNotificationChannels() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notificationManager.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_PROGRESS,
-                    "SnapSave Background Downloads",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Shows progress of ongoing video and audio downloads"
-                    setShowBadge(false)
-                }
-            )
-            notificationManager.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_RESULT,
-                    "Download Results",
-                    NotificationManager.IMPORTANCE_DEFAULT
-                ).apply {
-                    description = "Completed and failed downloads"
-                }
-            )
-        }
-    }
-
-    private fun contentIntent(): PendingIntent = PendingIntent.getActivity(
-        this,
-        0,
-        Intent(this, MainActivity::class.java),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-
-    private fun buildProgressNotification(
+    private fun buildNotification(
         title: String,
+        content: String,
         progress: Int,
-        speed: String?,
-        indeterminate: Boolean
-    ): android.app.Notification {
-        val builder = NotificationCompat.Builder(this, CHANNEL_PROGRESS)
-            .setContentTitle(title)
-            .setContentText(
-                if (indeterminate) "Downloading…"
-                else "$progress%" + (speed?.let { " • $it" } ?: "")
-            )
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setProgress(100, progress, indeterminate)
-            .setContentIntent(contentIntent())
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .addAction(0, "Pause", pauseAction(this))
-            .addAction(0, "Cancel", cancelAction(this))
-        return builder.build()
-    }
-
-    private fun showStatusNotification(text: String, title: String) {
-        notificationManager.notify(
-            PROGRESS_NOTIFICATION_ID,
-            NotificationCompat.Builder(this, CHANNEL_PROGRESS)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentIntent(contentIntent())
-                .setOngoing(true)
-                .addAction(0, "Resume", resumeAction(this))
-                .addAction(0, "Cancel", cancelAction(this))
-                .build()
-        )
-    }
-
-    private fun showCompletedNotification(title: String, mediaUri: Uri?, isAudio: Boolean) {
-        val builder = NotificationCompat.Builder(this, CHANNEL_RESULT)
-            .setContentTitle("Download Complete")
-            .setContentText(title)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentIntent(contentIntent())
-            .setAutoCancel(true)
-
-        if (mediaUri != null) {
-            val mime = if (isAudio) "audio/mp4" else "video/mp4"
-            val open = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(mediaUri, mime)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            val openPi = PendingIntent.getActivity(
-                this,
-                title.hashCode(),
-                open,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            builder.addAction(0, "Open", openPi)
+        indeterminate: Boolean = false,
+        ongoing: Boolean = true
+    ): Notification {
+        val tapIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-
-        notificationManager.notify(System.currentTimeMillis().toInt(), builder.build())
-    }
-
-    private fun showFailedNotification(title: String, reason: String) {
-        notificationManager.notify(
-            System.currentTimeMillis().toInt(),
-            NotificationCompat.Builder(this, CHANNEL_RESULT)
-                .setContentTitle("Download failed")
-                .setContentText("$title — $reason")
-                .setStyle(NotificationCompat.BigTextStyle().bigText("$title — $reason"))
-                .setSmallIcon(android.R.drawable.stat_notify_error)
-                .setContentIntent(contentIntent())
-                .setAutoCancel(true)
-                .build()
+        val pi = PendingIntent.getActivity(
+            this,
+            0,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        return NotificationCompat.Builder(this, SnapSaveApp.DOWNLOAD_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(title)
+            .setContentText(content)
+            .setContentIntent(pi)
+            .setOngoing(ongoing)
+            .setOnlyAlertOnce(true)
+            .apply {
+                if (ongoing && progress in 0..99) {
+                    setProgress(100, progress, indeterminate)
+                } else {
+                    setProgress(0, 0, false)
+                }
+            }
+            .build()
     }
 
     override fun onDestroy() {
+        queue.close()
+        scope.cancel()
         super.onDestroy()
-        serviceScope.cancel()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    private fun formatSpeed(bps: Long): String = when {
+        bps <= 0 -> "…"
+        bps < 1024 -> "$bps B/s"
+        bps < 1024 * 1024 -> "${bps / 1024} KB/s"
+        else -> String.format("%.1f MB/s", bps / (1024.0 * 1024.0))
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+        bytes < 1024 * 1024 * 1024 -> String.format("%.2f MB", bytes / (1024.0 * 1024.0))
+        else -> String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+    }
 }

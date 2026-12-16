@@ -162,6 +162,15 @@ impl Database {
         Ok(())
     }
 
+    pub fn mark_vaulted_by_file_path(&self, old_path: &str, vault_path: &str) -> Result<usize> {
+        let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
+        let n = conn.execute(
+            "UPDATE downloads SET is_vault = 1, file_path = ?2 WHERE LOWER(file_path) = LOWER(?1)",
+            params![old_path, vault_path],
+        )?;
+        Ok(n)
+    }
+
     pub fn get_download(&self, id: &str) -> Result<Option<DownloadRecord>> {
         let conn = self.conn.lock().map_err(|e| SnapSaveError::Database(e.to_string()))?;
         let record = conn

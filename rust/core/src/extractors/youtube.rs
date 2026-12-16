@@ -661,6 +661,473 @@ pub async fn extract_playlist_with_options(url: &str, net_opts: &YtDlpNetworkOpt
     })
 }
 
+/// Extract YouTube video ID from watch, shorts, live, embed, or youtu.be URLs.
+pub fn extract_youtube_video_id(raw_url: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw_url).ok()?;
+    let host = parsed.host_str().unwrap_or("").to_lowercase();
+    if host.contains("youtu.be") {
+        let seg = parsed.path_segments()?.next()?.trim();
+        if !seg.is_empty() {
+            return Some(seg.to_string());
+        }
+    }
+    if let Some((_, v)) = parsed.query_pairs().find(|(k, _)| k == "v") {
+        if !v.is_empty() {
+            return Some(v.into_owned());
+        }
+    }
+    let segs: Vec<&str> = parsed.path_segments()?.filter(|s| !s.is_empty()).collect();
+    if segs.len() >= 2 && matches!(segs[0], "shorts" | "live" | "embed" | "v") {
+        return Some(segs[1].to_string());
+    }
+    None
+}
+
+/// Extract YouTube playlist ID (`list=...`) from any playlist or watch URL.
+pub fn extract_youtube_playlist_id(raw_url: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw_url).ok()?;
+    parsed
+        .query_pairs()
+        .find(|(k, v)| k == "list" && !v.is_empty())
+        .map(|(_, v)| v.into_owned())
+}
+
+struct InnerTubeClient {
+    name: &'static str,
+    version: &'static str,
+    user_agent: &'static str,
+    context_json: serde_json::Value,
+}
+
+fn innertube_clients() -> Vec<InnerTubeClient> {
+    vec![
+        InnerTubeClient {
+            name: "IOS",
+            version: "20.10.4",
+            user_agent: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_1 like Mac OS X)",
+            context_json: serde_json::json!({
+                "client": {
+                    "clientName": "IOS",
+                    "clientVersion": "20.10.4",
+                    "deviceMake": "Apple",
+                    "deviceModel": "iPhone16,2",
+                    "osName": "iPhone",
+                    "osVersion": "18.3.1.22D72",
+                    "hl": "en",
+                    "gl": "US"
+                }
+            }),
+        },
+        InnerTubeClient {
+            name: "ANDROID_VR",
+            version: "1.60.19",
+            user_agent: "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            context_json: serde_json::json!({
+                "client": {
+                    "clientName": "ANDROID_VR",
+                    "clientVersion": "1.60.19",
+                    "deviceMake": "Oculus",
+                    "deviceModel": "Quest 3",
+                    "osName": "Android",
+                    "osVersion": "12L",
+                    "androidSdkVersion": 32,
+                    "hl": "en",
+                    "gl": "US"
+                }
+            }),
+        },
+        InnerTubeClient {
+            name: "ANDROID",
+            version: "20.10.38",
+            user_agent: "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+            context_json: serde_json::json!({
+                "client": {
+                    "clientName": "ANDROID",
+                    "clientVersion": "20.10.38",
+                    "osName": "Android",
+                    "osVersion": "14",
+                    "androidSdkVersion": 34,
+                    "hl": "en",
+                    "gl": "US"
+                }
+            }),
+        },
+        InnerTubeClient {
+            name: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            version: "2.0",
+            user_agent: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+            context_json: serde_json::json!({
+                "client": {
+                    "clientName": "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+                    "clientVersion": "2.0",
+                    "hl": "en",
+                    "gl": "US"
+                },
+                "thirdParty": {
+                    "embedUrl": "https://www.youtube.com/"
+                }
+            }),
+        },
+    ]
+}
+
+fn parse_u64_json(val: &Value) -> Option<u64> {
+    val.as_u64()
+        .or_else(|| val.as_str().and_then(|s| s.parse::<u64>().ok()))
+}
+
+/// Pure-Rust YouTube extraction via multi-client InnerTube API (no yt-dlp required).
+pub async fn extract_innertube_info(client: &Client, url: &str) -> Result<MediaInfo> {
+    let video_id = extract_youtube_video_id(url).ok_or_else(|| {
+        crate::models::SnapSaveError::ExtractionFailed(
+            "Could not extract YouTube video ID from URL".into(),
+        )
+    })?;
+
+    let mut last_err = String::from("No playable streams returned by YouTube");
+    for cfg in innertube_clients() {
+        let body = serde_json::json!({
+            "context": cfg.context_json,
+            "videoId": video_id,
+            "contentCheckOk": true,
+            "racyCheckOk": true,
+        });
+
+        let resp = match client
+            .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", cfg.user_agent)
+            .header("X-YouTube-Client-Name", cfg.name)
+            .header("X-YouTube-Client-Version", cfg.version)
+            .json(&body)
+            .send()
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = e.to_string();
+                continue;
+            }
+        };
+
+        let json: Value = match resp.json().await {
+            Ok(j) => j,
+            Err(e) => {
+                last_err = e.to_string();
+                continue;
+            }
+        };
+
+        let play_status = json["playabilityStatus"]["status"].as_str().unwrap_or("");
+        if play_status != "OK" {
+            let reason = json["playabilityStatus"]["reason"]
+                .as_str()
+                .unwrap_or(play_status);
+            last_err = format!("{} ({})", reason, cfg.name);
+            continue;
+        }
+
+        let details = &json["videoDetails"];
+        let title = details["title"]
+            .as_str()
+            .unwrap_or("YouTube Video")
+            .to_string();
+        let author = details["author"].as_str().map(|s| s.to_string());
+        let duration = parse_u64_json(&details["lengthSeconds"]);
+        let thumbnail = details["thumbnail"]["thumbnails"]
+            .as_array()
+            .and_then(|arr| arr.last())
+            .and_then(|t| t["url"].as_str())
+            .map(|s| s.to_string())
+            .or_else(|| Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", video_id)));
+
+        let streaming = &json["streamingData"];
+        let progressive = streaming["formats"].as_array().cloned().unwrap_or_default();
+        let adaptive = streaming["adaptiveFormats"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+
+        // Pick best direct AAC/M4A audio stream for standalone audio & MediaMuxer A/V merges.
+        let mut best_aac: Option<(u32, u64, String)> = None; // (bitrate_kbps, size, url)
+        let mut best_opus: Option<(u32, u64, String)> = None;
+
+        for af in &adaptive {
+            let Some(stream_url) = af["url"].as_str().filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let mime = af["mimeType"].as_str().unwrap_or("").to_lowercase();
+            if !mime.starts_with("audio/") {
+                continue;
+            }
+            let bps = parse_u64_json(&af["bitrate"]).unwrap_or(128_000);
+            let kbps = ((bps + 500) / 1000).max(48) as u32;
+            let sz = parse_u64_json(&af["contentLength"]).unwrap_or_else(|| {
+                duration
+                    .map(|d| (bps / 8) * d)
+                    .unwrap_or(0)
+            });
+
+            if mime.contains("mp4a") || mime.contains("audio/mp4") {
+                if best_aac.as_ref().map(|b| kbps > b.0).unwrap_or(true) {
+                    best_aac = Some((kbps, sz, stream_url.to_string()));
+                }
+            } else if best_opus.as_ref().map(|b| kbps > b.0).unwrap_or(true) {
+                best_opus = Some((kbps, sz, stream_url.to_string()));
+            }
+        }
+
+        let mut formats: Vec<MediaFormat> = Vec::new();
+        let mut seen_heights: BTreeMap<u32, MediaFormat> = BTreeMap::new();
+
+        // 1. Progressive formats (video+audio in single MP4 file, up to 720p).
+        for pf in &progressive {
+            let Some(stream_url) = pf["url"].as_str().filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let height = parse_u64_json(&pf["height"]).unwrap_or(360) as u32;
+            let width = parse_u64_json(&pf["width"]).map(|w| w as u32);
+            let fps = parse_u64_json(&pf["fps"]).map(|f| f as u32);
+            let bps = parse_u64_json(&pf["bitrate"]).unwrap_or(0);
+            let sz = parse_u64_json(&pf["contentLength"]).or_else(|| {
+                duration.and_then(|d| if bps > 0 { Some((bps / 8) * d) } else { None })
+            });
+            let itag = parse_u64_json(&pf["itag"]).unwrap_or(18);
+            seen_heights.insert(
+                height,
+                MediaFormat {
+                    format_id: itag.to_string(),
+                    url: stream_url.to_string(),
+                    quality: quality_label_for_height(height, fps),
+                    media_type: MediaType::Video,
+                    file_ext: "mp4".into(),
+                    file_size: sz,
+                    width,
+                    height: Some(height),
+                    bitrate: if bps > 0 { Some((bps / 1000) as u32) } else { None },
+                },
+            );
+        }
+
+        // 2. High-res adaptive video streams (paired with best AAC audio for MediaMuxer).
+        if let Some((_aac_kbps, aac_sz, ref aac_url)) = best_aac {
+            // Prefer H.264/AVC (`avc1`) per height so Android hardware decoders & MediaMuxer always succeed.
+            let mut best_adaptive_per_h: BTreeMap<u32, (i32, MediaFormat)> = BTreeMap::new();
+            for af in &adaptive {
+                let Some(stream_url) = af["url"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let mime = af["mimeType"].as_str().unwrap_or("").to_lowercase();
+                if !mime.starts_with("video/") {
+                    continue;
+                }
+                let height = match parse_u64_json(&af["height"]) {
+                    Some(h) if h >= 240 => h as u32,
+                    _ => continue,
+                };
+                // Keep progressive if <= 720p already exists unless adaptive is higher fps/res
+                if seen_heights.contains_key(&height) && height <= 720 {
+                    continue;
+                }
+                let is_h264 = mime.contains("avc1") || mime.contains("video/mp4");
+                let fps = parse_u64_json(&af["fps"]).map(|f| f as u32);
+                let bps = parse_u64_json(&af["bitrate"]).unwrap_or(0);
+                let score = (if is_h264 { 100 } else { 10 }) + fps.unwrap_or(30) as i32;
+                if best_adaptive_per_h
+                    .get(&height)
+                    .map(|(s, _)| *s >= score)
+                    .unwrap_or(false)
+                {
+                    continue;
+                }
+
+                let width = parse_u64_json(&af["width"]).map(|w| w as u32);
+                let v_sz = parse_u64_json(&af["contentLength"]).unwrap_or_else(|| {
+                    duration.map(|d| (bps / 8) * d).unwrap_or(0)
+                });
+                let total_sz = if v_sz > 0 { Some(v_sz + aac_sz) } else { None };
+                let itag = parse_u64_json(&af["itag"]).unwrap_or(137);
+                let label = if is_h264 {
+                    quality_label_for_height(height, fps)
+                } else {
+                    format!("{} (WebM)", quality_label_for_height(height, fps))
+                };
+                best_adaptive_per_h.insert(
+                    height,
+                    (
+                        score,
+                        MediaFormat {
+                            format_id: format!("yt-mux|{}|{}", itag, aac_url),
+                            url: stream_url.to_string(),
+                            quality: label,
+                            media_type: MediaType::Video,
+                            file_ext: "mp4".into(),
+                            file_size: total_sz,
+                            width,
+                            height: Some(height),
+                            bitrate: if bps > 0 { Some((bps / 1000) as u32) } else { None },
+                        },
+                    ),
+                );
+            }
+            for (h, (_, fmt)) in best_adaptive_per_h {
+                seen_heights.insert(h, fmt);
+            }
+        }
+
+        // Highest resolution first
+        for (_, fmt) in seen_heights.into_iter().rev() {
+            formats.push(fmt);
+        }
+
+        // 3. Audio-only tracks
+        if let Some((kbps, sz, stream_url)) = best_aac {
+            formats.push(MediaFormat {
+                format_id: "yt-audio-aac".into(),
+                url: stream_url,
+                quality: format!("AAC / M4A ({} kbps)", kbps),
+                media_type: MediaType::Audio,
+                file_ext: "m4a".into(),
+                file_size: if sz > 0 { Some(sz) } else { None },
+                width: None,
+                height: None,
+                bitrate: Some(kbps),
+            });
+        }
+        if let Some((kbps, sz, stream_url)) = best_opus {
+            formats.push(MediaFormat {
+                format_id: "yt-audio-opus".into(),
+                url: stream_url,
+                quality: format!("Opus WebM ({} kbps)", kbps),
+                media_type: MediaType::Audio,
+                file_ext: "webm".into(),
+                file_size: if sz > 0 { Some(sz) } else { None },
+                width: None,
+                height: None,
+                bitrate: Some(kbps),
+            });
+        }
+
+        if !formats.is_empty() {
+            return Ok(MediaInfo {
+                platform: Platform::YouTube,
+                original_url: format!("https://www.youtube.com/watch?v={}", video_id),
+                title,
+                thumbnail,
+                author,
+                duration,
+                formats,
+            });
+        }
+
+        last_err = format!("Only ciphered streams returned ({})", cfg.name);
+    }
+
+    Err(crate::models::SnapSaveError::ExtractionFailed(last_err))
+}
+
+/// Pure-Rust YouTube playlist extraction via InnerTube browse API (`VL<list_id>`).
+pub async fn extract_innertube_playlist(client: &Client, url: &str) -> Result<PlaylistInfo> {
+    let list_id = extract_youtube_playlist_id(url).ok_or_else(|| {
+        crate::models::SnapSaveError::ExtractionFailed("No playlist ID found in URL".into())
+    })?;
+
+    let body = serde_json::json!({
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20250226.01.00",
+                "hl": "en",
+                "gl": "US"
+            }
+        },
+        "browseId": format!("VL{}", list_id)
+    });
+
+    let resp = client
+        .post("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false")
+        .header("Content-Type", "application/json")
+        .json(&body)
+        .send()
+        .await?;
+    let json: Value = resp.json().await.map_err(|e| {
+        crate::models::SnapSaveError::ExtractionFailed(format!("Invalid playlist response: {e}"))
+    })?;
+
+    let title = json["header"]["playlistHeaderRenderer"]["title"]["simpleText"]
+        .as_str()
+        .or_else(|| json["metadata"]["playlistMetadataRenderer"]["title"].as_str())
+        .unwrap_or("YouTube Playlist")
+        .to_string();
+    let uploader = json["header"]["playlistHeaderRenderer"]["ownerText"]["runs"][0]["text"]
+        .as_str()
+        .map(|s| s.to_string());
+
+    let mut entries = Vec::new();
+    let mut stack: Vec<&Value> = vec![&json];
+    while let Some(node) = stack.pop() {
+        if let Some(obj) = node.as_object() {
+            if let Some(renderer) = obj.get("playlistVideoRenderer") {
+                if let Some(vid) = renderer["videoId"].as_str() {
+                    let vtitle = renderer["title"]["runs"][0]["text"]
+                        .as_str()
+                        .or_else(|| renderer["title"]["simpleText"].as_str())
+                        .unwrap_or("Untitled Video")
+                        .to_string();
+                    let dur = renderer["lengthSeconds"]
+                        .as_str()
+                        .and_then(|s| s.parse::<u64>().ok());
+                    let thumb = renderer["thumbnail"]["thumbnails"]
+                        .as_array()
+                        .and_then(|a| a.last())
+                        .and_then(|t| t["url"].as_str())
+                        .map(|s| s.to_string())
+                        .or_else(|| Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", vid)));
+                    let vup = renderer["shortBylineText"]["runs"][0]["text"]
+                        .as_str()
+                        .map(|s| s.to_string());
+                    entries.push(PlaylistEntry {
+                        index: entries.len() + 1,
+                        id: vid.to_string(),
+                        title: vtitle,
+                        url: format!("https://www.youtube.com/watch?v={}", vid),
+                        duration: dur,
+                        thumbnail: thumb,
+                        uploader: vup,
+                    });
+                }
+            }
+            for v in obj.values() {
+                if v.is_object() || v.is_array() {
+                    stack.push(v);
+                }
+            }
+        } else if let Some(arr) = node.as_array() {
+            for v in arr.iter().rev() {
+                if v.is_object() || v.is_array() {
+                    stack.push(v);
+                }
+            }
+        }
+    }
+
+    if entries.is_empty() {
+        return Err(crate::models::SnapSaveError::ExtractionFailed(
+            "Playlist is empty or private".into(),
+        ));
+    }
+
+    let entry_count = entries.len();
+    Ok(PlaylistInfo {
+        platform: Platform::YouTube,
+        title,
+        uploader,
+        url: url.to_string(),
+        entry_count,
+        entries,
+    })
+}
+
 #[async_trait::async_trait]
 impl Extractor for YouTubeExtractor {
     fn platform(&self) -> Platform {
@@ -671,9 +1138,19 @@ impl Extractor for YouTubeExtractor {
         is_youtube_url(url)
     }
 
-    async fn extract(&self, _client: &Client, url: &str) -> Result<MediaInfo> {
-        let detailed = extract_detailed_with_platform(url, Platform::YouTube).await?;
-        Ok(detailed.info)
+    async fn extract(&self, client: &Client, url: &str) -> Result<MediaInfo> {
+        #[cfg(target_os = "android")]
+        {
+            return extract_innertube_info(client, url).await;
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            if find_binary("yt-dlp").exists() {
+                let detailed = extract_detailed_with_platform(url, Platform::YouTube).await?;
+                return Ok(detailed.info);
+            }
+            extract_innertube_info(client, url).await
+        }
     }
 }
 
@@ -687,6 +1164,18 @@ mod tests {
         assert!(is_youtube_url("https://youtu.be/ICYTZWCy4I8"));
         assert!(is_youtube_url("https://music.youtube.com/watch?v=ICYTZWCy4I8"));
         assert!(!is_youtube_url("https://www.tiktok.com/@user/video/123"));
+        assert_eq!(
+            extract_youtube_video_id("https://youtu.be/dQw4w9WgXcQ?si=abc"),
+            Some("dQw4w9WgXcQ".into())
+        );
+        assert_eq!(
+            extract_youtube_video_id("https://www.youtube.com/shorts/abcdefghijk"),
+            Some("abcdefghijk".into())
+        );
+        assert_eq!(
+            extract_youtube_playlist_id("https://www.youtube.com/playlist?list=PL123456"),
+            Some("PL123456".into())
+        );
     }
 
     #[test]

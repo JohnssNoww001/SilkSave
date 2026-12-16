@@ -1,88 +1,80 @@
 package com.snapsave.app.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import com.snapsave.app.ui.screens.BrowseScreen
-import com.snapsave.app.ui.screens.DownloadsScreen
-import com.snapsave.app.ui.screens.HomeScreen
-import com.snapsave.app.ui.screens.SplashScreen
-import com.snapsave.app.ui.screens.StatusScreen
+import com.snapsave.app.ui.screens.DownloaderScreen
+import com.snapsave.app.ui.screens.SettingsScreen
+import com.snapsave.app.ui.screens.SnifferScreen
+import com.snapsave.app.ui.screens.StudioScreen
+import com.snapsave.app.ui.screens.TransfersLibraryScreen
 import com.snapsave.app.ui.screens.VaultScreen
-import com.snapsave.app.ui.screens.VideoToAudioScreen
 
-sealed class Screen(val route: String) {
-    data object Splash : Screen("splash")
-    data object Home : Screen("home")
-    data object Browse : Screen("browse")
-    data object Status : Screen("status")
-    data object Downloads : Screen("downloads")
-    data object Vault : Screen("vault")
-    data object VideoToAudio : Screen("video_to_audio")
+sealed class Screen(val route: String, val title: String) {
+    data object Downloader : Screen("downloader", "SILK Downloader")
+    data object Transfers : Screen("transfers", "Transfers & Library")
+    data object Studio : Screen("studio", "Media Studio")
+    data object Vault : Screen("vault", "Encrypted Vault")
+    data object Sniffer : Screen("sniffer", "Live Stream Sniffer")
+    data object Settings : Screen("settings", "Settings")
 }
 
 @Composable
-fun NavGraph(
+fun SilkNavGraph(
     navController: NavHostController,
-    sharedUrl: String? = null
+    incomingUrls: List<String>,
+    onIncomingConsumed: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     NavHost(
         navController = navController,
-        startDestination = Screen.Splash.route
+        startDestination = Screen.Downloader.route,
+        modifier = modifier,
+        // Zero-overhead transitions keep navigation instant on 60Hz and low-RAM phones.
+        enterTransition = { EnterTransition.None },
+        exitTransition = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition = { ExitTransition.None }
     ) {
-        composable(Screen.Splash.route) {
-            SplashScreen(
-                onSplashFinished = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Splash.route) { inclusive = true }
+        composable(Screen.Downloader.route) {
+            DownloaderScreen(
+                incomingUrls = incomingUrls,
+                onIncomingConsumed = onIncomingConsumed,
+                onOpenSniffer = { navController.navigate(Screen.Sniffer.route) },
+                onOpenVault = { navController.navigate(Screen.Vault.route) }
+            )
+        }
+        composable(Screen.Transfers.route) {
+            TransfersLibraryScreen(
+                onReanalyzeUrl = { url ->
+                    navController.navigate(Screen.Downloader.route) {
+                        launchSingleTop = true
                     }
+                    // Handled via shared callback if passed; simplified direct route.
+                    DownloaderScreenHolder.pendingUrl = url
                 }
             )
         }
-
-        composable(Screen.Home.route) {
-            HomeScreen(
-                sharedUrl = sharedUrl,
-                onNavigateToVault = {
-                    navController.navigate(Screen.Vault.route)
-                },
-                onNavigateToVideoToAudio = {
-                    navController.navigate(Screen.VideoToAudio.route)
-                }
-            )
+        composable(Screen.Studio.route) {
+            StudioScreen()
         }
-
-        composable(Screen.Browse.route) {
-            BrowseScreen()
-        }
-
-        composable(Screen.Status.route) {
-            StatusScreen()
-        }
-
-        composable(Screen.Downloads.route) {
-            DownloadsScreen(
-                onNavigateToVault = {
-                    navController.navigate(Screen.Vault.route)
-                }
-            )
-        }
-
         composable(Screen.Vault.route) {
-            VaultScreen(
-                onNavigateBack = {
-                    navController.popBackStack()
-                }
-            )
+            VaultScreen()
         }
-
-        composable(Screen.VideoToAudio.route) {
-            VideoToAudioScreen(
-                onNavigateBack = {
-                    navController.popBackStack()
-                }
-            )
+        composable(Screen.Sniffer.route) {
+            SnifferScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Screen.Settings.route) {
+            SettingsScreen(onBack = { navController.popBackStack() })
         }
     }
+}
+
+object DownloaderScreenHolder {
+    @Volatile
+    var pendingUrl: String? = null
 }

@@ -6,9 +6,9 @@ $env:ANDROID_NDK_HOME = "D:\softwares\android\ndk\30.0.16248370"
 
 Write-Host "=== Building Rust library for Android ===" -ForegroundColor Cyan
 
-# Build for all Android targets
+# Build for Android targets (arm64-v8a + armeabi-v7a for ABI splits)
 Set-Location "D:\SnapSave\rust"
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ..\android\app\src\main\jniLibs build --release -p snapsave-ffi
+cargo ndk -t arm64-v8a -t armeabi-v7a -o ..\android\app\src\main\jniLibs build --release -p snapsave-ffi
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Build failed!" -ForegroundColor Red
